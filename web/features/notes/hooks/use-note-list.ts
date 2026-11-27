@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import * as React from "react";
 import {
   type SortBy,
@@ -11,6 +12,9 @@ import { useFlip } from "@/lib/use-flip";
 import { deltaToFullPlainText } from "../quill";
 import { compareNotes } from "../sort";
 import type { Note } from "../types";
+import { QUERY_PARAM, urlWithQuery } from "../url-with-query";
+
+const URL_UPDATE_DELAY = 500;
 
 const searchTextByNote = new WeakMap<Note, string>();
 
@@ -23,25 +27,65 @@ function searchTextOf(note: Note) {
   return text;
 }
 
-export function useNoteList(notes: Note[], { pinnedFirst = false } = {}) {
+const NO_NOTES: Note[] = [];
+
+function findAndSort(
+  notes: Note[],
+  term: string,
+  sortBy: SortBy,
+  sortOrder: SortOrder,
+) {
+  const found = term
+    ? notes.filter((note) => searchTextOf(note).includes(term))
+    : notes;
+  return [...found].sort(compareNotes(sortBy, sortOrder));
+}
+
+export function useNoteList(
+  notes: Note[],
+  {
+    pinnedFirst = false,
+    archived,
+  }: {
+    pinnedFirst?: boolean;
+    archived?: {
+      notes: Note[];
+      isSearchOnly: boolean;
+      canFold: boolean;
+      /** Ignored while searching. */
+      isFolded: boolean;
+    };
+  } = {},
+) {
   const { viewMode, sortBy, sortOrder } = usePreferencesStore((s) => s.notes);
   const setNotesPreference = usePreferencesStore((s) => s.setNotesPreference);
   const boardRef = React.useRef<HTMLDivElement>(null);
   const searchRef = React.useRef<HTMLInputElement>(null);
   const flip = useFlip(boardRef);
-  const [query, setQueryValue] = React.useState("");
+  const urlQuery = useSearchParams().get(QUERY_PARAM) ?? "";
+  const [query, setQueryValue] = React.useState(urlQuery);
+  const queryInUrl = React.useRef(urlQuery);
+  const urlUpdate = React.useRef<ReturnType<typeof setTimeout>>(undefined);
   const searchedQuery = React.useDeferredValue(query);
   const [picking, setPicking] = React.useState(false);
   const [picked, setPicked] = React.useState<Set<string>>(new Set());
   const lastPick = React.useRef<string | null>(null);
 
-  const visible = React.useMemo(() => {
-    const term = searchedQuery.trim().toLowerCase();
-    const found = term
-      ? notes.filter((note) => searchTextOf(note).includes(term))
-      : notes;
-    return [...found].sort(compareNotes(sortBy, sortOrder));
-  }, [notes, searchedQuery, sortBy, sortOrder]);
+  const term = searchedQuery.trim().toLowerCase();
+  const visible = React.useMemo(
+    () => findAndSort(notes, term, sortBy, sortOrder),
+    [notes, term, sortBy, sortOrder],
+  );
+  const isSearching = term !== "";
+  const hasArchived = !!archived && (isSearching || !archived.isSearchOnly);
+  const archivedNotes = (hasArchived && archived?.notes) || NO_NOTES;
+  const archivedVisible = React.useMemo(
+    () => findAndSort(archivedNotes, term, sortBy, sortOrder),
+    [archivedNotes, term, sortBy, sortOrder],
+  );
+  const isArchivedFoldable = hasArchived && !!archived?.canFold && !isSearching;
+  const isArchivedOpen =
+    hasArchived && !(isArchivedFoldable && archived?.isFolded);
   const pinned = React.useMemo(
     () => (pinnedFirst ? visible.filter((n) => n.isPinned) : []),
     [pinnedFirst, visible],
@@ -51,13 +95,37 @@ export function useNoteList(notes: Note[], { pinnedFirst = false } = {}) {
     [pinnedFirst, visible],
   );
   const shown = React.useMemo(
-    () => (pinned.length ? [...pinned, ...others] : others),
-    [pinned, others],
+    () =>
+      pinned.length || isArchivedOpen
+        ? [...pinned, ...others, ...(isArchivedOpen ? archivedVisible : [])]
+        : others,
+    [pinned, others, isArchivedOpen, archivedVisible],
   );
   const shownRef = React.useRef(shown);
   React.useLayoutEffect(() => {
     shownRef.current = shown;
   });
+
+  const writeQueryToUrl = React.useCallback((value: string) => {
+    clearTimeout(urlUpdate.current);
+    if (value === queryInUrl.current) return;
+    queryInUrl.current = value;
+    const { pathname, search } = window.location;
+    window.history.replaceState(
+      null,
+      "",
+      urlWithQuery(pathname, search, value),
+    );
+  }, []);
+
+  React.useEffect(() => {
+    if (urlQuery === queryInUrl.current) return;
+    clearTimeout(urlUpdate.current);
+    queryInUrl.current = urlQuery;
+    setQueryValue(urlQuery);
+  }, [urlQuery]);
+
+  React.useEffect(() => () => clearTimeout(urlUpdate.current), []);
 
   const stopPicking = React.useCallback(() => {
     setPicking(false);
@@ -76,14 +144,14 @@ export function useNoteList(notes: Note[], { pinnedFirst = false } = {}) {
   }, [picking, stopPicking]);
 
   React.useEffect(() => {
-    const visibleIds = new Set(visible.map((note) => note.id));
+    const shownIds = new Set(shown.map((note) => note.id));
     setPicked((prev) => {
-      const kept = [...prev].filter((id) => visibleIds.has(id));
+      const kept = [...prev].filter((id) => shownIds.has(id));
       return kept.length === prev.size ? prev : new Set(kept);
     });
-  }, [visible]);
+  }, [shown]);
 
-  const isEmpty = notes.length === 0;
+  const isEmpty = notes.length === 0 && archivedNotes.length === 0;
   React.useEffect(() => {
     if (picking && isEmpty) stopPicking();
   }, [picking, isEmpty, stopPicking]);
@@ -124,7 +192,13 @@ export function useNoteList(notes: Note[], { pinnedFirst = false } = {}) {
     setQuery: (value: string) => {
       flip.prepare();
       setQueryValue(value);
+      clearTimeout(urlUpdate.current);
+      urlUpdate.current = setTimeout(
+        () => writeQueryToUrl(value),
+        URL_UPDATE_DELAY,
+      );
     },
+    flushQueryToUrl: () => writeQueryToUrl(query),
     layout: viewMode,
     setLayout: (layout: ViewMode) => {
       flip.prepare();
@@ -140,6 +214,11 @@ export function useNoteList(notes: Note[], { pinnedFirst = false } = {}) {
     visible,
     pinned,
     others,
+    isSearching,
+    hasArchived,
+    archived: archivedVisible,
+    isArchivedFoldable,
+    isArchivedOpen,
     shown,
     picking,
     togglePicking: () => (picking ? stopPicking() : setPicking(true)),

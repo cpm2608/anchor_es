@@ -11,7 +11,10 @@ import { AuthService } from './auth.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { OidcConfigService } from './oidc/oidc-config.service';
+import { UserDeletionService } from '../users/user-deletion.service';
 import { REFRESH_TOKEN_REUSE_WINDOW_MS } from './constants/auth.constants';
+import { coded } from '../common/errors/coded';
+import { ErrorCode } from '../common/errors/error-code';
 
 /**
  * AuthService against in-memory user/refresh-token stores with real bcrypt.
@@ -194,6 +197,10 @@ describe('AuthService', () => {
     ),
   } as unknown as OidcConfigService;
 
+  const userDeletionService = {
+    deleteUser: vi.fn(() => Promise.resolve()),
+  };
+
   const storageConfig = {
     root: '/data',
     uploadsDir: '/data/uploads',
@@ -211,6 +218,7 @@ describe('AuthService', () => {
       jwtService,
       settingsService,
       oidcConfigService,
+      userDeletionService as unknown as UserDeletionService,
       storageConfig,
     );
     vi.clearAllMocks();
@@ -231,8 +239,12 @@ describe('AuthService', () => {
     it('is forbidden when only provider sign-in is allowed', async () => {
       isProviderOnly = true;
       await expect(service.register(dto)).rejects.toThrow(
-        new ForbiddenException(
-          'Email and password sign-up is turned off. Sign up with Pocket ID.',
+        coded(
+          new ForbiddenException(
+            'Email and password sign-up is turned off. Sign up with Pocket ID.',
+          ),
+          ErrorCode.PASSWORD_SIGN_UP_DISABLED,
+          { provider: 'Pocket ID' },
         ),
       );
       expect(users.size).toBe(0);
@@ -319,8 +331,12 @@ describe('AuthService', () => {
       await expect(
         service.login({ email: 'u1@example.com', password: 'correct horse' }),
       ).rejects.toThrow(
-        new ForbiddenException(
-          'Email and password sign-in is turned off. Sign in with Pocket ID.',
+        coded(
+          new ForbiddenException(
+            'Email and password sign-in is turned off. Sign in with Pocket ID.',
+          ),
+          ErrorCode.PASSWORD_SIGN_IN_DISABLED,
+          { provider: 'Pocket ID' },
         ),
       );
     });
@@ -418,6 +434,66 @@ describe('AuthService', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  describe('deleteAccount', () => {
+    it('deletes with the right password', async () => {
+      addUser({ id: 'u1' });
+
+      await service.deleteAccount('u1', 'correct horse');
+
+      expect(userDeletionService.deleteUser).toHaveBeenCalledWith('u1');
+    });
+
+    it.each([['wrong'], [undefined], ['']])(
+      'keeps the account with the password %s',
+      async (password) => {
+        addUser({ id: 'u1' });
+
+        await expect(service.deleteAccount('u1', password)).rejects.toThrow(
+          coded(
+            new ForbiddenException('Current password is incorrect'),
+            ErrorCode.CURRENT_PASSWORD_INCORRECT,
+          ),
+        );
+        expect(userDeletionService.deleteUser).not.toHaveBeenCalled();
+      },
+    );
+
+    it('needs no password when the account has none', async () => {
+      addUser({ id: 'u1', password: null });
+
+      await service.deleteAccount('u1');
+
+      expect(userDeletionService.deleteUser).toHaveBeenCalledWith('u1');
+    });
+
+    it('keeps the only admin while other people use the server', async () => {
+      addUser({ id: 'admin', isAdmin: true });
+      addUser({ id: 'u1' });
+
+      await expect(
+        service.deleteAccount('admin', 'correct horse'),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(userDeletionService.deleteUser).not.toHaveBeenCalled();
+    });
+
+    it('lets an admin go when another admin stays', async () => {
+      addUser({ id: 'admin', isAdmin: true });
+      addUser({ id: 'other', isAdmin: true });
+
+      await service.deleteAccount('admin', 'correct horse');
+
+      expect(userDeletionService.deleteUser).toHaveBeenCalledWith('admin');
+    });
+
+    it('lets the only person on the server go', async () => {
+      addUser({ id: 'admin', isAdmin: true });
+
+      await service.deleteAccount('admin', 'correct horse');
+
+      expect(userDeletionService.deleteUser).toHaveBeenCalledWith('admin');
     });
   });
 

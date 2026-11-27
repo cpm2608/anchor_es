@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:lucide_icons_flutter/lucide_icons_600.dart';
 
 import '../../../../core/motion/haptics.dart';
 import '../../../../core/motion/springs.dart';
@@ -73,10 +74,7 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
     ref.read(searchQueryProvider.notifier).set('');
     NoteSelection(ref).end();
     widget.onOpenList();
-    Future.delayed(
-      context.motion(const Duration(milliseconds: 160)),
-      widget.onClose,
-    );
+    widget.onClose();
   }
 
   @override
@@ -192,7 +190,7 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
                             leading: SizedBox(
                               width: AnchorTokens.sizeIconMedium,
                               child: Icon(
-                                LucideIcons.hash600,
+                                LucideIcons600.hash,
                                 size: AnchorTokens.sizeIconSmall,
                                 color: tagColorsOf(context, t.color).hash,
                               ),
@@ -299,7 +297,9 @@ class _Item extends StatelessWidget {
       onTap: onTap,
       onLongPress: onLongPress,
       selected: isCurrent,
-      semanticLabel: count == null ? label : '$label, $count',
+      semanticLabel: count == null
+          ? label
+          : context.l10n.joinList([label, '$count']),
       tintRadius: BorderRadius.circular(AnchorTokens.radiusLg),
       child: SizedBox(
         height: AnchorTokens.sizeControlMedium,

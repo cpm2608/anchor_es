@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/intl.dart' as intl;
 
+import 'app_localizations_de.dart';
 import 'app_localizations_en.dart';
 
 // ignore_for_file: type=lint
@@ -92,7 +93,10 @@ abstract class AppLocalizations {
       ];
 
   /// A list of this localizations delegate's supported locales.
-  static const List<Locale> supportedLocales = <Locale>[Locale('en')];
+  static const List<Locale> supportedLocales = <Locale>[
+    Locale('de'),
+    Locale('en'),
+  ];
 
   /// The app's name in Android's recent apps, the same as its launcher name.
   ///
@@ -478,6 +482,12 @@ abstract class AppLocalizations {
   /// **'An account with this email already exists.'**
   String get authEmailTaken;
 
+  /// Error at the top of the delete account page when the server would be left with no admin.
+  ///
+  /// In en, this message translates to:
+  /// **'You’re the only admin on this server. Make someone else an admin first.'**
+  String get authLastAdmin;
+
   /// Error under the current password field when it’s wrong.
   ///
   /// In en, this message translates to:
@@ -639,6 +649,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Back to sign in'**
   String get authBackToSignIn;
+
+  /// Title of the delete account page.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete account'**
+  String get deleteAccountTitle;
+
+  /// Heading of the warning on the delete account page.
+  ///
+  /// In en, this message translates to:
+  /// **'This can’t be undone.'**
+  String get deleteAccountWarning;
+
+  /// Warning on the delete account page: what gets deleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account, notes, tags, attachments and reminders will be permanently deleted from this server. Notes you shared will no longer be available to other people.'**
+  String get deleteAccountMessage;
+
+  /// Hint on the delete account page. Export is only on the web app, not on the phone.
+  ///
+  /// In en, this message translates to:
+  /// **'To keep a copy of your notes, export them from Settings on the web first.'**
+  String get deleteAccountExport;
+
+  /// Under the password field on the delete account page.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter your password to confirm.'**
+  String get deleteAccountPasswordHelp;
+
+  /// Button that permanently deletes the account, on the page and in its dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete account'**
+  String get deleteAccountConfirm;
+
+  /// Text on the Delete account button while the account is being deleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleting…'**
+  String get deleteAccountDeleting;
+
+  /// Toast on the sign-in page after the account was deleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Account deleted'**
+  String get deleteAccountDone;
+
+  /// Notice at the top of the delete account page while the phone is offline.
+  ///
+  /// In en, this message translates to:
+  /// **'You’re offline. Connect to the internet to delete your account.'**
+  String get deleteAccountOffline;
+
+  /// Title of the dialog that confirms deleting an account with no password, one from a sign-in provider.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete your account?'**
+  String get deleteAccountDialogTitle;
+
+  /// Text of the dialog that confirms deleting an account with no password.
+  ///
+  /// In en, this message translates to:
+  /// **'Your account and notes will be permanently deleted from this server.'**
+  String get deleteAccountDialogMessage;
 
   /// Title of the change password page.
   ///
@@ -825,6 +901,114 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Use only with a server you manage. Anchor can’t verify its identity.'**
   String get serverSelfSignedWarning;
+
+  /// Heading of the list of extra headers sent to the server, under the self-signed certificates switch.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom headers'**
+  String get serverCustomHeaders;
+
+  /// Under the custom headers heading: what they are for. Cloudflare Access is a product name; keep it as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Sent with every request. For a proxy in front of your server, such as Cloudflare Access.'**
+  String get serverCustomHeadersHint;
+
+  /// Button that adds another empty name and value pair to the custom headers.
+  ///
+  /// In en, this message translates to:
+  /// **'Add header'**
+  String get serverAddHeader;
+
+  /// Screen reader label of the trash button beside a custom header that has no name yet.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove header'**
+  String get serverRemoveHeader;
+
+  /// Screen reader label of the trash button beside a custom header, naming it. Keep the header name as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {name}'**
+  String serverRemoveNamedHeader(String name);
+
+  /// Snackbar after removing a custom header, with Undo.
+  ///
+  /// In en, this message translates to:
+  /// **'Header removed'**
+  String get serverHeaderRemoved;
+
+  /// Screen reader name of the field for a custom header’s name.
+  ///
+  /// In en, this message translates to:
+  /// **'Header name'**
+  String get serverHeaderNameLabel;
+
+  /// Screen reader name of the field for a custom header’s value.
+  ///
+  /// In en, this message translates to:
+  /// **'Header value'**
+  String get serverHeaderValueLabel;
+
+  /// Screen reader label of the eye button that shows a custom header’s hidden value.
+  ///
+  /// In en, this message translates to:
+  /// **'Show value'**
+  String get serverShowHeaderValue;
+
+  /// Screen reader label of the eye button that hides a custom header’s value again.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide value'**
+  String get serverHideHeaderValue;
+
+  /// Placeholder in the field for a custom header’s name.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get serverHeaderNameHint;
+
+  /// Placeholder in the field for a custom header’s value.
+  ///
+  /// In en, this message translates to:
+  /// **'Value'**
+  String get serverHeaderValueHint;
+
+  /// Note next to the disabled Add header button once the most custom headers are added.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to {max} headers.'**
+  String serverHeaderLimit(int max);
+
+  /// Error under a custom header’s name field when it has a value but no name.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a header name.'**
+  String get serverHeaderMissingName;
+
+  /// Error under a custom header’s name field when the name has characters a header name can’t have.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid header name.'**
+  String get serverHeaderInvalidName;
+
+  /// Error under a custom header’s value field when the value has characters a header can’t carry.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid header value.'**
+  String get serverHeaderInvalidValue;
+
+  /// Error under a custom header’s name field when the app already sends a header with that name, such as Authorization. Keep it short: it sits under a narrow field.
+  ///
+  /// In en, this message translates to:
+  /// **'Anchor sets this header itself.'**
+  String get serverHeaderReserved;
+
+  /// Error under a custom header’s name field when an earlier header has the same name. Keep it short: it sits under a narrow field.
+  ///
+  /// In en, this message translates to:
+  /// **'This header is already added.'**
+  String get serverHeaderDuplicate;
 
   /// Note at the bottom of the server page: Anchor has no shared public server.
   ///
@@ -1053,6 +1237,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Sign out'**
   String get settingsSignOut;
+
+  /// Row in Settings that opens the page for permanently deleting the account.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete account'**
+  String get settingsDeleteAccount;
 
   /// The Sign out button of the sign-out dialog while signing out runs.
   ///
@@ -2134,7 +2324,7 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{1 day left} other{{count} days left}}'**
   String trashDaysLeft(int count);
 
-  /// Follows the bold “In trash.” at the bottom of a note opened from the trash.
+  /// Follows the bold “In trash.” at the bottom of a note opened from the trash. {date} has the full month name.
   ///
   /// In en, this message translates to:
   /// **'Will be deleted on {date}.'**
@@ -3688,6 +3878,12 @@ abstract class AppLocalizations {
   /// **'Date edited'**
   String get viewDateEdited;
 
+  /// Sort option: orders notes by when they were made.
+  ///
+  /// In en, this message translates to:
+  /// **'Date created'**
+  String get viewDateCreated;
+
   /// Sort option: orders notes alphabetically by their title.
   ///
   /// In en, this message translates to:
@@ -3927,6 +4123,102 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Remove {name}'**
   String shareRemoveItem(String name);
+
+  /// Android home screen widget: its name in the list of widgets. Short.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes'**
+  String get nativeWidgetLabel;
+
+  /// Android home screen widget: the sentence under its name in the list of widgets.
+  ///
+  /// In en, this message translates to:
+  /// **'See your notes and start a new one from the home screen.'**
+  String get nativeWidgetDescription;
+
+  /// Android home screen widget: spoken label of the + button that starts a note. Verb phrase.
+  ///
+  /// In en, this message translates to:
+  /// **'New note'**
+  String get nativeWidgetNewNote;
+
+  /// Android home screen widget: shown when there are no notes. Keep the line break and the + sign.
+  ///
+  /// In en, this message translates to:
+  /// **'No notes yet.\nTap + to write your first one.'**
+  String get nativeWidgetEmpty;
+
+  /// Android home screen widget: shown when nobody is signed in. Keep the line break. Anchor is the app's name.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to Anchor\nto see your notes here.'**
+  String get nativeWidgetSignedOut;
+
+  /// iPhone permission prompt: why the app asks for the camera. Starts with the app's name.
+  ///
+  /// In en, this message translates to:
+  /// **'Anchor uses the camera to take pictures for your notes and your profile photo.'**
+  String get nativeCameraUse;
+
+  /// iPhone permission prompt: why the app asks for the microphone.
+  ///
+  /// In en, this message translates to:
+  /// **'Anchor uses the microphone to record voice notes.'**
+  String get nativeMicrophoneUse;
+
+  /// iPhone permission prompt: why the app asks to read the photo library.
+  ///
+  /// In en, this message translates to:
+  /// **'Anchor uses your photo library to add pictures to notes and to choose your profile photo.'**
+  String get nativePhotoLibraryUse;
+
+  /// iPhone permission prompt: why the app asks to add photos to the library.
+  ///
+  /// In en, this message translates to:
+  /// **'Anchor saves pictures from your notes to your photo library.'**
+  String get nativePhotoLibraryAddUse;
+
+  /// iPhone permission prompt: why the app asks for the music library.
+  ///
+  /// In en, this message translates to:
+  /// **'Anchor uses your music library to add audio files to notes.'**
+  String get nativeMusicUse;
+
+  /// iPhone permission prompt: why the app asks to use the local network.
+  ///
+  /// In en, this message translates to:
+  /// **'Anchor connects to your server when it is on your local network.'**
+  String get nativeLocalNetworkUse;
+
+  /// Settings row that opens the phone's page for choosing the app's language. Noun. Short.
+  ///
+  /// In en, this message translates to:
+  /// **'Language'**
+  String get settingsLanguage;
+
+  /// The name of this language, written the way people who speak it write it, such as Deutsch or Español. Shown in Settings next to Language.
+  ///
+  /// In en, this message translates to:
+  /// **'English'**
+  String get languageName;
+
+  /// Goes between two sentences read one after the other, such as a note card's title and its text for a screen reader. Keep the space if your language uses one.
+  ///
+  /// In en, this message translates to:
+  /// **'. '**
+  String get sentenceSeparator;
+
+  /// Goes between the items of a list, such as "3 lines added, 1 removed". Keep the space if your language uses one.
+  ///
+  /// In en, this message translates to:
+  /// **', '**
+  String get listSeparator;
+
+  /// Goes between short details shown on one line, such as a person's name and a count of changes. Keep the spaces if your language uses them.
+  ///
+  /// In en, this message translates to:
+  /// **' · '**
+  String get detailSeparator;
 }
 
 class _AppLocalizationsDelegate
@@ -3940,7 +4232,7 @@ class _AppLocalizationsDelegate
 
   @override
   bool isSupported(Locale locale) =>
-      <String>['en'].contains(locale.languageCode);
+      <String>['de', 'en'].contains(locale.languageCode);
 
   @override
   bool shouldReload(_AppLocalizationsDelegate old) => false;
@@ -3949,6 +4241,8 @@ class _AppLocalizationsDelegate
 AppLocalizations lookupAppLocalizations(Locale locale) {
   // Lookup logic when only language code is specified.
   switch (locale.languageCode) {
+    case 'de':
+      return AppLocalizationsDe();
     case 'en':
       return AppLocalizationsEn();
   }

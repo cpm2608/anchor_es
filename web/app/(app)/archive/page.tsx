@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArchiveRestore, Trash2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import * as React from "react";
 import { AppPage, PageTitle } from "@/components/layout/app-page";
 import { IconButton } from "@/components/ui/button";
@@ -13,7 +14,6 @@ import { Tip } from "@/components/ui/tooltip";
 import {
   bulkArchiveNotes,
   bulkDeleteNotes,
-  getArchivedNotes,
   restoreNote,
   unarchiveNote,
 } from "@/features/notes/api";
@@ -28,24 +28,23 @@ import {
 import { ShareDialog } from "@/features/notes/components/share-dialog";
 import { useNoteList } from "@/features/notes/hooks/use-note-list";
 import { useRefreshNotes } from "@/features/notes/hooks/use-refresh-notes";
+import { archivedNotesQuery } from "@/features/notes/queries";
 import { deletedNotesText, deleteNotesWarning } from "@/features/notes/trash";
 import type { Note } from "@/features/notes/types";
 import { eachLimited } from "@/lib/each";
-import { plural } from "@/lib/utils";
 
 const NO_NOTES: Note[] = [];
 
 export default function ArchivePage() {
+  const t = useTranslations();
   const refresh = useRefreshNotes();
   const [confirmRemove, setConfirmRemove] = React.useState<{
     ids: string[];
     sharedCount: number;
   } | null>(null);
   const [sharingNote, setSharingNote] = React.useState<Note | null>(null);
-  const { data, isLoading, isError, isFetching, refetch } = useQuery({
-    queryKey: ["notes", "archived"],
-    queryFn: getArchivedNotes,
-  });
+  const { data, isLoading, isError, isFetching, refetch } =
+    useQuery(archivedNotesQuery);
   const notes = data ?? NO_NOTES;
   const loadFailed = isError && !data;
   const list = useNoteList(notes);
@@ -55,7 +54,7 @@ export default function ArchivePage() {
     try {
       await run();
     } catch {
-      toast.error("No se pudo deshacer la acción");
+      toast.error(t("notesUndoFailed"));
     }
     refresh();
   };
@@ -84,19 +83,14 @@ export default function ArchivePage() {
       list.stopPicking();
       setConfirmRemove(null);
       if (kind === "unarchive") {
-        toast.success(
-          ids.length === 1
-            ? "Nota desarchivada"
-            : `${ids.length} notas desarchivadas`,
-          {
-            undo: () => undo(() => bulkArchiveNotes(ids)),
-          },
-        );
+        toast.success(t("archiveUnarchived", { count: ids.length }), {
+          undo: () => undo(() => bulkArchiveNotes(ids)),
+        });
         return;
       }
       const ownedIds = context?.ownedIds ?? [];
       toast.success(
-        deletedNotesText(ownedIds.length, ids.length - ownedIds.length),
+        deletedNotesText(ownedIds.length, ids.length - ownedIds.length, t),
         ownedIds.length
           ? { undo: () => undo(() => eachLimited(ownedIds, restoreNote)) }
           : undefined,
@@ -105,7 +99,12 @@ export default function ArchivePage() {
     onError: (_, variables) => {
       const verb = variables.kind === "unarchive" ? "desarchivar" : "eliminar";
       toast.error(
-        `No se pudo ${verb} ${variables.ids.length === 1 ? "la nota" : "las notas"}`,
+        t(
+          variables.kind === "unarchive"
+            ? "notesUnarchiveFailed"
+            : "notesDeleteFailed",
+          { count: variables.ids.length },
+        ),
         { retry: () => noteAction.mutate(variables) },
       );
     },
@@ -114,17 +113,17 @@ export default function ArchivePage() {
   const mutateNotes = noteAction.mutate;
   const renderActions = React.useCallback(
     (note: Note) => (
-      <Tip label="Desarchivar">
+      <Tip label={t("notesUnarchive")}>
         <IconButton
           size="sm"
-          label="Desarchivar"
+          label={t("notesUnarchive")}
           onClick={() => mutateNotes({ kind: "unarchive", ids: [note.id] })}
         >
           <ArchiveRestore />
         </IconButton>
       </Tip>
     ),
-    [mutateNotes],
+    [mutateNotes, t],
   );
 
   const deleteChosen = () => {
@@ -147,29 +146,29 @@ export default function ArchivePage() {
           <PageTitle
             count={isLoading || loadFailed ? undefined : list.visible.length}
           >
-            Archivo
+            {t("archiveTitle")}
           </PageTitle>
         }
         actions={
           hasNotes && (
-            <NoteListActions list={list} placeholder="Buscar en archivo" />
+            <NoteListActions list={list} placeholder={t("archiveSearch")} />
           )
         }
       >
         <p className="m-0 -mt-2 mb-1 text-muted-foreground text-ui">
-          Las notas archivadas están ocultas de tu lista principal.
+          {t("archiveSubtitle")}
         </p>
         <NotesBoardSkeleton loading={isLoading} />
         {loadFailed && (
           <LoadFailedState
-            title="No se pudo cargar el archivo"
+            title={t("archiveLoadFailed")}
             onRetry={() => refetch()}
             isRetrying={isFetching}
           />
         )}
         {!isLoading && !loadFailed && !hasNotes && (
-          <EmptyState illustration="archive" title="No hay notas archivadas">
-            Archiva notas que quieras conservar pero que no necesites ver todos los días.
+          <EmptyState illustration="archive" title={t("archiveEmptyTitle")}>
+            {t("archiveEmptyHelp")}
           </EmptyState>
         )}
         {hasNotes && !list.visible.length && <NoSearchResults list={list} />}
@@ -196,7 +195,7 @@ export default function ArchivePage() {
         actions={[
           {
             key: "unarchive",
-            label: "Desarchivar",
+            label: t("notesUnarchive"),
             icon: <ArchiveRestore aria-hidden />,
             onClick: () =>
               noteAction.mutate({
@@ -206,7 +205,7 @@ export default function ArchivePage() {
           },
           {
             key: "delete",
-            label: "Eliminar",
+            label: t("commonDelete"),
             icon: <Trash2 aria-hidden />,
             onClick: deleteChosen,
           },
@@ -216,13 +215,14 @@ export default function ArchivePage() {
       <ConfirmationDialog
         open={!!confirmRemove}
         onOpenChange={(open) => !open && setConfirmRemove(null)}
-        title={`¿Eliminar ${removeCount === 1 ? "la nota" : `las ${removeCount} notas`}?`}
+        title={t("notesDeleteTitle", { count: removeCount })}
         description={deleteNotesWarning(
           removeCount - removeSharedCount,
           removeSharedCount,
+          t,
         )}
-        confirmLabel="Eliminar"
-        busyLabel="Eliminando…"
+        confirmLabel={t("commonDelete")}
+        busyLabel={t("notesDeleting")}
         isPending={noteAction.isPending}
         onConfirm={() =>
           confirmRemove &&

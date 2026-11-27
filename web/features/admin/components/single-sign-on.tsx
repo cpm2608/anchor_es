@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
 import * as React from "react";
 import { useShellStore } from "@/components/layout/shell-store";
 import { Button } from "@/components/ui/button";
@@ -37,7 +38,10 @@ type OidcForm = Required<
   clearSecret: boolean;
 };
 
+const code = (chunks: React.ReactNode) => <code>{chunks}</code>;
+
 export function SingleSignOn({ isHidden = false }: { isHidden?: boolean }) {
+  const t = useTranslations();
   const queryClient = useQueryClient();
   const settingsQuery = useQuery({
     queryKey: adminKeys.oidc,
@@ -93,10 +97,10 @@ export function SingleSignOn({ isHidden = false }: { isHidden?: boolean }) {
     onSuccess: (updated) => {
       queryClient.setQueryData(adminKeys.oidc, updated);
       queryClient.invalidateQueries({ queryKey: ["oidc-config"] });
-      toast.success("Configuración de inicio de sesión único guardada");
+      toast.success(t("adminSsoSaved"));
     },
     onError: (_, dto) =>
-      toast.error("No se pudo guardar la configuración de SSO", {
+      toast.error(t("adminSsoSaveFailed"), {
         retry: () => save.mutate(dto),
       }),
   });
@@ -104,9 +108,9 @@ export function SingleSignOn({ isHidden = false }: { isHidden?: boolean }) {
   if ((settingsQuery.isError && !settings) || settingsRetry.isRetrying)
     return (
       <section className="grid gap-2.5">
-        <h2 className="m-0 px-1 text-title">Inicio de sesión único (SSO)</h2>
+        <h2 className="m-0 px-1 text-title">{t("adminSingleSignOn")}</h2>
         <LoadFailedRow
-          message="No se pudo cargar la configuración de SSO."
+          message={t("adminSsoLoadFailed")}
           onRetry={settingsRetry.retry}
           isRetrying={settingsRetry.isRetrying}
         />
@@ -123,17 +127,17 @@ export function SingleSignOn({ isHidden = false }: { isHidden?: boolean }) {
   const locked = settings.isLocked;
   const updateForm = (patch: Partial<OidcForm>) =>
     setForm((prev) => (prev ? { ...prev, ...patch } : prev));
-  const providerName = form.providerName.trim() || "tu proveedor";
+  const provider = form.providerName.trim();
   const hasSecret = settings.hasClientSecret && !form.clearSecret;
 
   const submit = () => {
     const fieldErrors: typeof errors = {};
     if (form.enabled && !form.issuerUrl.trim())
-      fieldErrors.issuer = "Introduce la URL del emisor.";
+      fieldErrors.issuer = t("adminSsoIssuerMissing");
     else if (form.enabled && !/^https?:\/\/\S+$/i.test(form.issuerUrl.trim()))
-      fieldErrors.issuer = "Introduce una URL válida, como https://auth.ejemplo.com.";
+      fieldErrors.issuer = t("adminSsoIssuerInvalid");
     if (form.enabled && !form.clientId.trim())
-      fieldErrors.client = "Introduce el ID de cliente.";
+      fieldErrors.client = t("adminSsoClientIdMissing");
     setErrors(fieldErrors);
     if (fieldErrors.issuer || fieldErrors.client) return;
     const dto: UpdateOidcSettingsDto = {
@@ -151,13 +155,17 @@ export function SingleSignOn({ isHidden = false }: { isHidden?: boolean }) {
   return (
     <section className="grid gap-2.5">
       <SectionHeader
-        title="Inicio de sesión único (SSO)"
-        description="Permite que los usuarios inicien sesión con tu proveedor de identidad, como Google, Authelia o Pocket ID (OIDC)."
+        title={t("adminSingleSignOn")}
+        description={t("adminSsoHelp")}
       />
       {locked && (
         <LockNote>
-          Definido por <code>OIDC_ENABLED</code>, <code>OIDC_ISSUER_URL</code> y{" "}
-          <code>OIDC_CLIENT_ID</code> en el servidor. Quítalos allí para modificarlos aquí.
+          {t.rich("adminSsoLocked", {
+            enabled: "OIDC_ENABLED",
+            issuer: "OIDC_ISSUER_URL",
+            client: "OIDC_CLIENT_ID",
+            code,
+          })}
         </LockNote>
       )}
       <div
@@ -167,10 +175,12 @@ export function SingleSignOn({ isHidden = false }: { isHidden?: boolean }) {
         <Row>
           <div className="grid min-w-50 flex-1 gap-0.5">
             <label htmlFor="oidc-on" className="font-semibold text-ui">
-              Iniciar sesión con un proveedor
+              {t("adminSsoToggle")}
             </label>
             <span className="text-meta text-muted-foreground">
-              Añade un botón «Continuar con {providerName}» a la página de inicio de sesión.
+              {provider
+                ? t("adminSsoButtonHelp", { provider })
+                : t("adminSsoButtonHelpUnnamed")}
             </span>
           </div>
           <Switch
@@ -185,8 +195,8 @@ export function SingleSignOn({ isHidden = false }: { isHidden?: boolean }) {
             <Row className="grid gap-3.5">
               <div className="grid grid-cols-2 items-start gap-3.5 max-md:grid-cols-1">
                 <Field
-                  label="Nombre del proveedor"
-                  help="Se muestra en el botón de inicio de sesión."
+                  label={t("adminSsoProviderName")}
+                  help={t("adminSsoProviderNameHelp")}
                 >
                   <Input
                     value={form.providerName}
@@ -196,7 +206,7 @@ export function SingleSignOn({ isHidden = false }: { isHidden?: boolean }) {
                     }
                   />
                 </Field>
-                <Field label="URL del emisor (Issuer)" error={errors.issuer}>
+                <Field label={t("adminSsoIssuerUrl")} error={errors.issuer}>
                   <Input
                     value={form.issuerUrl}
                     readOnly={locked}
@@ -210,7 +220,7 @@ export function SingleSignOn({ isHidden = false }: { isHidden?: boolean }) {
                 </Field>
               </div>
               <div className="grid grid-cols-2 items-start gap-3.5 max-md:grid-cols-1">
-                <Field label="ID de cliente (Client ID)" error={errors.client}>
+                <Field label={t("adminSsoClientId")} error={errors.client}>
                   <Input
                     value={form.clientId}
                     readOnly={locked}
@@ -222,26 +232,30 @@ export function SingleSignOn({ isHidden = false }: { isHidden?: boolean }) {
                 </Field>
                 {locked ? (
                   <Field
-                    label="Secreto de cliente (Client Secret)"
-                    aside="Opcional"
-                    help="Definido en el servidor."
+                    label={t("adminSsoClientSecret")}
+                    aside={t("adminSsoOptional")}
+                    help={t("adminSsoSecretOnServer")}
                   >
                     <Input
                       readOnly
                       value=""
-                      placeholder={settings.hasClientSecret ? "Guardado" : "Ninguno"}
+                      placeholder={
+                        settings.hasClientSecret
+                          ? t("adminSsoSecretSaved")
+                          : t("adminSsoSecretNone")
+                      }
                     />
                   </Field>
                 ) : hasSecret ? (
                   <Field
-                    label="Secreto de cliente (Client Secret)"
-                    aside="Opcional"
-                    help="El secreto guardado nunca se muestra."
+                    label={t("adminSsoClientSecret")}
+                    aside={t("adminSsoOptional")}
+                    help={t("adminSsoSecretHidden")}
                   >
                     <Input
                       type="password"
                       value={form.clientSecret}
-                      placeholder="Guardado. Escribe uno nuevo para reemplazarlo."
+                      placeholder={t("adminSsoSecretReplace")}
                       onChange={(e) =>
                         updateForm({ clientSecret: e.target.value })
                       }
@@ -251,20 +265,20 @@ export function SingleSignOn({ isHidden = false }: { isHidden?: boolean }) {
                             updateForm({ clientSecret: "", clearSecret: true })
                           }
                         >
-                          Borrar
+                          {t("adminSsoSecretClear")}
                         </InputButton>
                       }
                     />
                   </Field>
                 ) : (
                   <Field
-                    label="Secreto de cliente (Client Secret)"
-                    aside="Opcional"
-                    help="La app móvil de Anchor requiere un cliente público, déjalo vacío si acceden desde móviles."
+                    label={t("adminSsoClientSecret")}
+                    aside={t("adminSsoOptional")}
+                    help={t("adminSsoSecretPhoneHelp")}
                   >
                     <PasswordInput
                       value={form.clientSecret}
-                      placeholder="Dejar vacío para la app móvil"
+                      placeholder={t("adminSsoSecretPhonePlaceholder")}
                       onChange={(e) =>
                         updateForm({ clientSecret: e.target.value })
                       }
@@ -276,10 +290,12 @@ export function SingleSignOn({ isHidden = false }: { isHidden?: boolean }) {
             <Row>
               <div className="grid min-w-50 flex-1 gap-0.5">
                 <label htmlFor="oidc-only" className="font-semibold text-ui">
-                  Iniciar sesión únicamente con {providerName}
+                  {provider
+                    ? t("adminSsoOnly", { provider })
+                    : t("adminSsoOnlyUnnamed")}
                 </label>
                 <span className="text-meta text-muted-foreground">
-                  Desactiva el inicio de sesión y registro mediante correo y contraseña.
+                  {t("adminSsoOnlyHelp")}
                 </span>
               </div>
               <Switch
@@ -293,11 +309,13 @@ export function SingleSignOn({ isHidden = false }: { isHidden?: boolean }) {
             </Row>
             <Row className="block">
               <div className="grid gap-1.5 rounded-lg bg-muted px-3.5 py-3">
-                <b className="font-semibold text-meta">URL de callback (redirección)</b>
+                <b className="font-semibold text-meta">
+                  {t("adminSsoCallbackUrl")}
+                </b>
                 <Input
                   readOnly
                   mono
-                  aria-label="URL de callback"
+                  aria-label={t("adminSsoCallbackUrl")}
                   value={settings.callbackUrl}
                   boxClassName="bg-card"
                   end={
@@ -305,20 +323,29 @@ export function SingleSignOn({ isHidden = false }: { isHidden?: boolean }) {
                       onClick={() =>
                         copyText(settings.callbackUrl).then(
                           () => setCopied(true),
-                          () => toast.error("No se pudo copiar la dirección"),
+                          () => toast.error(t("adminSsoCopyFailed")),
                         )
                       }
                     >
-                      {copied ? "Copiada" : "Copiar"}
+                      {copied ? t("commonCopied") : t("commonCopy")}
                     </InputButton>
                   }
                 />
                 <FieldDescription>
-                  Añade esta URL como la URL de redirección autorizada en {providerName}. Se basa en{" "}
-                  <code className="rounded-[5px] bg-foreground/7 px-1.25 py-px font-mono text-foreground text-small">
-                    APP_URL
-                  </code>
-                  .
+                  {t.rich(
+                    provider
+                      ? "adminSsoCallbackHelp"
+                      : "adminSsoCallbackHelpUnnamed",
+                    {
+                      provider,
+                      variable: "APP_URL",
+                      code: (chunks) => (
+                        <code className="rounded-[5px] bg-foreground/7 px-1.25 py-px font-mono text-foreground text-small">
+                          {chunks}
+                        </code>
+                      ),
+                    },
+                  )}
                 </FieldDescription>
               </div>
             </Row>
@@ -340,9 +367,7 @@ export function SingleSignOn({ isHidden = false }: { isHidden?: boolean }) {
               : "animate-rise-in",
           )}
         >
-          <span className="flex-1">
-            Tienes cambios sin guardar en el inicio de sesión único.
-          </span>
+          <span className="flex-1">{t("adminSsoUnsaved")}</span>
           <Button
             variant="quiet"
             size="sm"
@@ -352,15 +377,15 @@ export function SingleSignOn({ isHidden = false }: { isHidden?: boolean }) {
               setErrors({});
             }}
           >
-            Descartar
+            {t("adminSsoDiscard")}
           </Button>
           <Button
             size="sm"
             className="bg-inverse-foreground bg-none text-inverse shadow-none hover:bg-inverse-foreground/90"
             onClick={submit}
-            busy={save.isPending && "Guardando…"}
+            busy={save.isPending && t("uiSaving")}
           >
-            Guardar
+            {t("commonSave")}
           </Button>
         </div>
       )}

@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Hash, NotebookPen, Users } from "lucide-react";
+import { useTranslations } from "next-intl";
 import * as React from "react";
 import { AppPage, PageTitle } from "@/components/layout/app-page";
 import { Badge } from "@/components/ui/badge";
@@ -27,6 +28,7 @@ export default function AdminPage() {
 }
 
 function AdminPageContent() {
+  const t = useTranslations();
   const [tab, setTab] = React.useState<"people" | "signin">("people");
   const stats = useQuery({
     queryKey: adminKeys.stats,
@@ -40,42 +42,40 @@ function AdminPageContent() {
   const waitingCount = pending.data?.length ?? 0;
 
   return (
-    <AppPage title={<PageTitle>Administración</PageTitle>} scrollKey="admin">
+    <AppPage title={<PageTitle>{t("adminTitle")}</PageTitle>} scrollKey="admin">
       <div className="grid gap-4 pb-10">
         <div className="grid grid-cols-3 gap-3 max-md:gap-2">
           <StatCard
             icon={<Users />}
-            label="Personas"
+            label={t("adminPeople")}
             value={stats.data?.totalUsers}
             failed={stats.isError}
-            caption={
-              waitingCount ? `${waitingCount} en espera` : "Nadie en espera"
-            }
+            caption={t("adminWaitingCount", { count: waitingCount })}
           />
           <StatCard
             icon={<NotebookPen />}
-            label="Notas"
+            label={t("adminNotes")}
             value={stats.data?.totalNotes}
             failed={stats.isError}
-            caption="Incluye papelera"
+            caption={t("adminNotesCaption")}
           />
           <StatCard
             icon={<Hash />}
-            label="Etiquetas"
+            label={t("adminTags")}
             value={stats.data?.totalTags}
             failed={stats.isError}
-            caption="En todas las personas"
+            caption={t("adminTagsCaption")}
           />
         </div>
         {((stats.isError && !stats.data) || statsRetry.isRetrying) && (
           <LoadFailedRow
-            message="No se pudieron cargar los totales."
+            message={t("adminStatsLoadFailed")}
             onRetry={statsRetry.retry}
             isRetrying={statsRetry.isRetrying}
           />
         )}
         <Tabs
-          aria-label="Administración"
+          aria-label={t("adminTitle")}
           panelId="admin-panel"
           value={tab}
           onValueChange={setTab}
@@ -84,17 +84,19 @@ function AdminPageContent() {
               value: "people",
               label: (
                 <>
-                  Personas
+                  {t("adminPeople")}
                   {waitingCount > 0 && (
                     <Badge tone="warn">
-                      {waitingCount}
-                      <span className="sr-only"> en espera</span>
+                      <span aria-hidden>{waitingCount}</span>
+                      <span className="sr-only">
+                        {t("adminWaitingCount", { count: waitingCount })}
+                      </span>
                     </Badge>
                   )}
                 </>
               ),
             },
-            { value: "signin", label: "Inicio de sesión" },
+            { value: "signin", label: t("adminSignInTab") },
           ]}
         />
         <TabPanel id="admin-panel" labelledBy={`admin-panel-tab-${tab}`}>

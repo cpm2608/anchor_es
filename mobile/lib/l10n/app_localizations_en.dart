@@ -236,6 +236,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get authEmailTaken => 'An account with this email already exists.';
 
   @override
+  String get authLastAdmin =>
+      'You’re the only admin on this server. Make someone else an admin first.';
+
+  @override
   String get authWrongCurrentPassword => 'Your current password is incorrect.';
 
   @override
@@ -332,6 +336,43 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get authBackToSignIn => 'Back to sign in';
+
+  @override
+  String get deleteAccountTitle => 'Delete account';
+
+  @override
+  String get deleteAccountWarning => 'This can’t be undone.';
+
+  @override
+  String get deleteAccountMessage =>
+      'Your account, notes, tags, attachments and reminders will be permanently deleted from this server. Notes you shared will no longer be available to other people.';
+
+  @override
+  String get deleteAccountExport =>
+      'To keep a copy of your notes, export them from Settings on the web first.';
+
+  @override
+  String get deleteAccountPasswordHelp => 'Enter your password to confirm.';
+
+  @override
+  String get deleteAccountConfirm => 'Delete account';
+
+  @override
+  String get deleteAccountDeleting => 'Deleting…';
+
+  @override
+  String get deleteAccountDone => 'Account deleted';
+
+  @override
+  String get deleteAccountOffline =>
+      'You’re offline. Connect to the internet to delete your account.';
+
+  @override
+  String get deleteAccountDialogTitle => 'Delete your account?';
+
+  @override
+  String get deleteAccountDialogMessage =>
+      'Your account and notes will be permanently deleted from this server.';
 
   @override
   String get passwordTitle => 'Password';
@@ -432,6 +473,65 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get serverSelfSignedWarning =>
       'Use only with a server you manage. Anchor can’t verify its identity.';
+
+  @override
+  String get serverCustomHeaders => 'Custom headers';
+
+  @override
+  String get serverCustomHeadersHint =>
+      'Sent with every request. For a proxy in front of your server, such as Cloudflare Access.';
+
+  @override
+  String get serverAddHeader => 'Add header';
+
+  @override
+  String get serverRemoveHeader => 'Remove header';
+
+  @override
+  String serverRemoveNamedHeader(String name) {
+    return 'Remove $name';
+  }
+
+  @override
+  String get serverHeaderRemoved => 'Header removed';
+
+  @override
+  String get serverHeaderNameLabel => 'Header name';
+
+  @override
+  String get serverHeaderValueLabel => 'Header value';
+
+  @override
+  String get serverShowHeaderValue => 'Show value';
+
+  @override
+  String get serverHideHeaderValue => 'Hide value';
+
+  @override
+  String get serverHeaderNameHint => 'Name';
+
+  @override
+  String get serverHeaderValueHint => 'Value';
+
+  @override
+  String serverHeaderLimit(int max) {
+    return 'Up to $max headers.';
+  }
+
+  @override
+  String get serverHeaderMissingName => 'Enter a header name.';
+
+  @override
+  String get serverHeaderInvalidName => 'Enter a valid header name.';
+
+  @override
+  String get serverHeaderInvalidValue => 'Enter a valid header value.';
+
+  @override
+  String get serverHeaderReserved => 'Anchor sets this header itself.';
+
+  @override
+  String get serverHeaderDuplicate => 'This header is already added.';
 
   @override
   String get serverSelfHosted => 'Anchor requires a self-hosted server.';
@@ -566,6 +666,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSignOut => 'Sign out';
+
+  @override
+  String get settingsDeleteAccount => 'Delete account';
 
   @override
   String get settingsSigningOut => 'Signing out…';
@@ -2428,6 +2531,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get viewDateEdited => 'Date edited';
 
   @override
+  String get viewDateCreated => 'Date created';
+
+  @override
   String get viewTitle => 'Title';
 
   @override
@@ -2594,4 +2700,61 @@ class AppLocalizationsEn extends AppLocalizations {
   String shareRemoveItem(String name) {
     return 'Remove $name';
   }
+
+  @override
+  String get nativeWidgetLabel => 'Notes';
+
+  @override
+  String get nativeWidgetDescription =>
+      'See your notes and start a new one from the home screen.';
+
+  @override
+  String get nativeWidgetNewNote => 'New note';
+
+  @override
+  String get nativeWidgetEmpty =>
+      'No notes yet.\nTap + to write your first one.';
+
+  @override
+  String get nativeWidgetSignedOut =>
+      'Sign in to Anchor\nto see your notes here.';
+
+  @override
+  String get nativeCameraUse =>
+      'Anchor uses the camera to take pictures for your notes and your profile photo.';
+
+  @override
+  String get nativeMicrophoneUse =>
+      'Anchor uses the microphone to record voice notes.';
+
+  @override
+  String get nativePhotoLibraryUse =>
+      'Anchor uses your photo library to add pictures to notes and to choose your profile photo.';
+
+  @override
+  String get nativePhotoLibraryAddUse =>
+      'Anchor saves pictures from your notes to your photo library.';
+
+  @override
+  String get nativeMusicUse =>
+      'Anchor uses your music library to add audio files to notes.';
+
+  @override
+  String get nativeLocalNetworkUse =>
+      'Anchor connects to your server when it is on your local network.';
+
+  @override
+  String get settingsLanguage => 'Language';
+
+  @override
+  String get languageName => 'English';
+
+  @override
+  String get sentenceSeparator => '. ';
+
+  @override
+  String get listSeparator => ', ';
+
+  @override
+  String get detailSeparator => ' · ';
 }

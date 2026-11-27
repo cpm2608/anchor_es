@@ -11,6 +11,8 @@ import {
   CloudOff,
   Ellipsis,
   History,
+  ListRestart,
+  ListX,
   LoaderCircle,
   LogOut,
   Palette,
@@ -19,6 +21,7 @@ import {
   Trash2,
   UserPlus,
 } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import * as React from "react";
 import { IconButton } from "@/components/ui/button";
 import {
@@ -37,6 +40,7 @@ import { Tip } from "@/components/ui/tooltip";
 import { useSyncStatus } from "@/features/sync";
 import { useRovingFocus } from "@/lib/hooks/use-roving-focus";
 import { cn } from "@/lib/utils";
+import type { ChecklistActions } from "../../hooks/use-checklist-actions";
 import { isReminderPast, reminderLabel } from "../../reminder";
 import type { NoteReminder, ReminderRecurrence } from "../../types";
 import { BackgroundPicker } from "../background-picker";
@@ -70,9 +74,13 @@ interface NoteEditorHeaderProps {
   onArchive: () => void;
   onUnarchive: () => void;
   onTrash: () => void;
+  /** Only for a note you can edit. */
+  checklist?: ChecklistActions;
 }
 
 export function NoteEditorHeader(props: NoteEditorHeaderProps) {
+  const t = useTranslations();
+  const locale = useLocale();
   const [reminderOpen, setReminderOpen] = React.useState(false);
   const roving = useRovingFocus<HTMLDivElement>();
   const [startedUnsaved] = React.useState(!props.saved);
@@ -80,22 +88,26 @@ export function NoteEditorHeader(props: NoteEditorHeaderProps) {
   // Runs once the menu has closed and let go of focus.
   const afterMenu = React.useRef<(() => void) | null>(null);
   const late = !!props.reminder && isReminderPast(props.reminder);
-  const bellLabel = props.reminder
-    ? `${late ? "Recordatorio atrasado" : "Recordatorio"}: ${reminderLabel(props.reminder)}`
-    : "Añadir recordatorio";
+  const bellLabel = !props.reminder
+    ? t("noteAddReminder")
+    : t(late ? "noteLateReminder" : "noteReminder", {
+        reminder: reminderLabel(props.reminder, t, locale),
+      });
+  const pinLabel = props.isPinned ? t("noteUnpin") : t("notePin");
+  const shareLabel = props.sharedWithCount ? t("noteSharing") : t("noteShare");
 
   return (
     <div
       ref={roving.ref}
       className="ed-head"
       role="toolbar"
-      aria-label="Nota"
+      aria-label={t("noteLabel")}
       onFocus={roving.onFocus}
       onKeyDown={roving.onKeyDown}
     >
       <div className="ed-head-l">
-        <Tip label="Atrás">
-          <IconButton label="Atrás" onClick={props.onBack}>
+        <Tip label={t("commonBack")}>
+          <IconButton label={t("commonBack")} onClick={props.onBack}>
             <ArrowLeft />
           </IconButton>
         </Tip>
@@ -103,8 +115,11 @@ export function NoteEditorHeader(props: NoteEditorHeaderProps) {
       </div>
       {props.trashed && props.canViewHistory && (
         <div className="ed-head-r">
-          <Tip label="Historial de versiones">
-            <IconButton label="Historial de versiones" onClick={props.onHistory}>
+          <Tip label={t("noteVersionHistory")}>
+            <IconButton
+              label={t("noteVersionHistory")}
+              onClick={props.onHistory}
+            >
               <History />
             </IconButton>
           </Tip>
@@ -116,9 +131,9 @@ export function NoteEditorHeader(props: NoteEditorHeaderProps) {
             <Popover
               onOpenChange={(open) => !open && props.onPreviewBackground(false)}
             >
-              <Tip label="Fondo">
+              <Tip label={t("noteBackground")}>
                 <PopoverTrigger asChild>
-                  <IconButton label="Fondo">
+                  <IconButton label={t("noteBackground")}>
                     <Palette />
                   </IconButton>
                 </PopoverTrigger>
@@ -156,9 +171,9 @@ export function NoteEditorHeader(props: NoteEditorHeaderProps) {
             </Popover>
           )}
           {props.saved && (
-            <Tip label={props.isPinned ? "Desfijar" : "Fijar"}>
+            <Tip label={pinLabel}>
               <IconButton
-                label={props.isPinned ? "Desfijar" : "Fijar"}
+                label={pinLabel}
                 aria-pressed={props.isPinned}
                 onClick={props.onTogglePin}
                 className={cn(
@@ -171,9 +186,9 @@ export function NoteEditorHeader(props: NoteEditorHeaderProps) {
             </Tip>
           )}
           {props.saved && props.isOwner && (
-            <Tip label={props.sharedWithCount ? "Compartiendo" : "Compartir"}>
+            <Tip label={shareLabel}>
               <IconButton
-                label={props.sharedWithCount ? "Compartiendo" : "Compartir"}
+                label={shareLabel}
                 onClick={props.onShare}
                 className={cn("max-md:hidden", afterSave)}
               >
@@ -183,9 +198,9 @@ export function NoteEditorHeader(props: NoteEditorHeaderProps) {
           )}
           {props.saved && (
             <DropdownMenu>
-              <Tip label="Más opciones">
+              <Tip label={t("noteMore")}>
                 <DropdownMenuTrigger asChild>
-                  <IconButton label="Más opciones" className={cn(afterSave)}>
+                  <IconButton label={t("noteMore")} className={cn(afterSave)}>
                     <Ellipsis />
                   </IconButton>
                 </DropdownMenuTrigger>
@@ -204,12 +219,12 @@ export function NoteEditorHeader(props: NoteEditorHeaderProps) {
                 <div className="contents md:hidden">
                   <DropdownMenuItem onSelect={props.onTogglePin}>
                     {props.isPinned ? <PinOff /> : <Pin />}
-                    {props.isPinned ? "Desfijar" : "Fijar"}
+                    {pinLabel}
                   </DropdownMenuItem>
                   {props.isOwner && (
                     <DropdownMenuItem onSelect={props.onShare}>
                       <UserPlus />
-                      Compartir
+                      {t("noteShare")}
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuSeparator />
@@ -221,24 +236,27 @@ export function NoteEditorHeader(props: NoteEditorHeaderProps) {
                     }}
                   >
                     <History />
-                    Historial de versiones
+                    {t("noteVersionHistory")}
                   </DropdownMenuItem>
                 )}
                 {props.isArchived ? (
                   <DropdownMenuItem onSelect={props.onUnarchive}>
                     <ArchiveRestore />
-                    Desarchivar
+                    {t("noteUnarchive")}
                   </DropdownMenuItem>
                 ) : (
                   <DropdownMenuItem onSelect={props.onArchive}>
                     <Archive />
-                    Archivar
+                    {t("noteArchive")}
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />
+                {props.checklist && <ChecklistMenuItems {...props.checklist} />}
                 <DropdownMenuItem tone="danger" onSelect={props.onTrash}>
                   {props.isOwner ? <Trash2 /> : <LogOut />}
-                  {props.isOwner ? "Mover a la papelera" : "Eliminar de mis notas"}
+                  {props.isOwner
+                    ? t("noteMoveToTrash")
+                    : t("noteRemoveFromMine")}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -249,6 +267,34 @@ export function NoteEditorHeader(props: NoteEditorHeaderProps) {
   );
 }
 
+function ChecklistMenuItems({
+  getCounts,
+  uncheckAll,
+  deleteChecked,
+}: ChecklistActions) {
+  const t = useTranslations();
+  const [counts] = React.useState(getCounts);
+  if (!counts?.items) return null;
+  const isNoneChecked = counts.checked === 0;
+  return (
+    <>
+      <DropdownMenuItem disabled={isNoneChecked} onSelect={uncheckAll}>
+        <ListRestart />
+        {t("noteUncheckAll")}
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        tone="danger"
+        disabled={isNoneChecked}
+        onSelect={deleteChecked}
+      >
+        <ListX />
+        {t("noteDeleteCheckedItems")}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+    </>
+  );
+}
+
 function SaveStatus({
   state,
   onRetry,
@@ -256,31 +302,30 @@ function SaveStatus({
   state: SaveState;
   onRetry: () => void;
 }) {
+  const t = useTranslations();
   const online = useSyncStatus((s) => s.online);
   if (state === "new") return null;
   const labelClass = "max-md:sr-only";
-  const waitingHint = online
-    ? "The server isn’t answering. Keep this tab open so your changes can be saved."
-    : "You’re offline. Keep this tab open so your changes can be saved.";
+  const waitingHint = online ? t("noteWaitingServer") : t("noteWaitingOffline");
   return (
     <span className="save" aria-live="polite">
       {state === "saved" && (
         <span data-s>
           <Check aria-hidden />
-          <span className={labelClass}>Guardado</span>
+          <span className={labelClass}>{t("noteSaved")}</span>
         </span>
       )}
       {state === "saving" && (
         <span data-s>
           <LoaderCircle aria-hidden className="animate-spin" />
-          <span className={labelClass}>Guardando…</span>
+          <span className={labelClass}>{t("noteSaving")}</span>
         </span>
       )}
       {state === "offline" && (
         <Tip label={waitingHint}>
           <span data-s>
             <CloudOff aria-hidden />
-            <span className={labelClass}>Esperando para guardar</span>
+            <span className={labelClass}>{t("noteWaitingToSave")}</span>
             <span className="sr-only">. {waitingHint}</span>
           </span>
         </Tip>
@@ -288,13 +333,13 @@ function SaveStatus({
       {state === "failed" && (
         <span data-s className="font-medium text-late">
           <CircleAlert aria-hidden />
-          <span className={labelClass}>No se pudo guardar</span>
+          <span className={labelClass}>{t("noteSaveFailed")}</span>
           <button
             type="button"
             onClick={onRetry}
             className="ml-0.5 cursor-pointer border-0 bg-transparent p-0 font-semibold text-inherit underline decoration-current/35 underline-offset-3 hover:decoration-current"
           >
-            Reintentar
+            {t("commonRetry")}
           </button>
         </span>
       )}

@@ -139,6 +139,18 @@ class NoteMorphRoute extends PageRoute<void> {
 
   static const Duration _cardWait = Duration(milliseconds: 300);
 
+  static const double _touchableAt = 0.9;
+
+  void _finishOpening() {
+    final controller = this.controller!;
+    if (controller.status != AnimationStatus.forward) return;
+    controller.animateTo(
+      1,
+      duration: const Duration(milliseconds: 80),
+      curve: Curves.easeOut,
+    );
+  }
+
   void _closeOnceCardIsIn() {
     final waited = Stopwatch()..start();
     void check(Duration _) {
@@ -317,6 +329,11 @@ class _NoteMorphState extends State<_NoteMorph>
   }
 
   @override
+  void didChangeMetrics() {
+    if (widget.animation.status == AnimationStatus.forward) _snapshot.clear();
+  }
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     if (_route._refresh == _snapshot.clear) _route._refresh = null;
@@ -456,12 +473,15 @@ class _NoteMorphState extends State<_NoteMorph>
     final full = Offset.zero & size;
     final reduce = context.isMotionReduced;
     final isCupertino = context.isCupertino;
-    final page = NotificationListener<ScrollNotification>(
-      onNotification: _onScroll,
-      child: widget.child,
+    final page = Listener(
+      onPointerDown: (_) => _route._finishOpening(),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _onScroll,
+        child: widget.child,
+      ),
     );
 
-    return AnimatedBuilder(
+    final morph = AnimatedBuilder(
       animation: widget.animation,
       builder: (context, _) {
         final animationValue = widget.animation.value;
@@ -474,35 +494,7 @@ class _NoteMorphState extends State<_NoteMorph>
           _route._followCard(size, animationValue, closingRect);
         }
 
-        if (animationValue >= 1 && closingRect == null) {
-          return Stack(
-            children: [
-              Positioned.fill(child: page),
-              if (isCupertino)
-                Positioned(
-                  left: 0,
-                  top: 0,
-                  bottom: 0,
-                  width: 22, // off-scale: the edge a swipe starts from
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onHorizontalDragUpdate: (details) => _updateDrag(
-                      (details.globalPosition.dx) / size.width,
-                      Offset(details.globalPosition.dx * 0.5, 0),
-                    ),
-                    onHorizontalDragEnd: (details) {
-                      final velocity = details.velocity.pixelsPerSecond.dx;
-                      _release(
-                        close: velocity > 400 || _pull > 0.33,
-                        velocity: -velocity / size.width,
-                      );
-                    },
-                    onHorizontalDragCancel: () => _release(close: false),
-                  ),
-                ),
-            ],
-          );
-        }
+        if (animationValue >= 1 && closingRect == null) return page;
 
         final progress = opening
             ? animationValue.clamp(0.0, 1.0)
@@ -547,7 +539,7 @@ class _NoteMorphState extends State<_NoteMorph>
             Positioned.fromRect(
               rect: rect,
               child: IgnorePointer(
-                ignoring: animationValue < 1,
+                ignoring: animationValue < NoteMorphRoute._touchableAt,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(radius),
                   child: Stack(
@@ -626,6 +618,40 @@ class _NoteMorphState extends State<_NoteMorph>
           ],
         );
       },
+    );
+    if (!isCupertino) return morph;
+
+    return Stack(
+      children: [
+        Positioned.fill(child: morph),
+        Positioned(
+          left: 0,
+          top: 0,
+          bottom: 0,
+          width: 22, // off-scale: the edge a swipe starts from
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onHorizontalDragUpdate: (details) {
+              if (!_isTop) return;
+              _updateDrag(
+                details.globalPosition.dx / size.width,
+                Offset(details.globalPosition.dx * 0.5, 0),
+              );
+            },
+            onHorizontalDragEnd: (details) {
+              if (!_pulling) return;
+              final velocity = details.velocity.pixelsPerSecond.dx;
+              _release(
+                close: velocity > 400 || _pull > 0.33,
+                velocity: -velocity / size.width,
+              );
+            },
+            onHorizontalDragCancel: () {
+              if (_pulling) _release(close: false);
+            },
+          ),
+        ),
+      ],
     );
   }
 }

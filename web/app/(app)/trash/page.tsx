@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { RotateCcw, Trash2 } from "lucide-react";
+import { useTranslations } from "next-intl";
 import * as React from "react";
 import { AppPage, PageTitle, TopBarButton } from "@/components/layout/app-page";
 import { IconButton } from "@/components/ui/button";
@@ -32,14 +33,11 @@ import {
 } from "@/features/notes/trash";
 import type { Note } from "@/features/notes/types";
 import { eachLimited } from "@/lib/each";
-import { plural } from "@/lib/utils";
 
 const NO_NOTES: Note[] = [];
 
-const timeLeft = (note: Note) =>
-  `${plural(daysUntilDeletion(note), "day")} left`;
-
 export default function TrashPage() {
+  const t = useTranslations();
   const refresh = useRefreshNotes();
   const [pendingDelete, setPendingDelete] = React.useState<{
     ids: string[];
@@ -52,6 +50,10 @@ export default function TrashPage() {
   const notes = data ?? NO_NOTES;
   const loadFailed = isError && !data;
   const list = useNoteList(notes);
+  const timeLeft = React.useCallback(
+    (note: Note) => t("trashDaysLeft", { count: daysUntilDeletion(note) }),
+    [t],
+  );
 
   const restore = useMutation({
     mutationFn: (ids: string[]) => eachLimited(ids, restoreNote),
@@ -64,27 +66,20 @@ export default function TrashPage() {
     onSuccess: (_, ids, trashDates) => {
       refresh();
       list.stopPicking();
-      toast.success(
-        ids.length === 1
-          ? "Nota restaurada"
-          : `${ids.length} notas restauradas`,
-        {
-          undo: async () => {
-            list.prepareCardMotion();
-            try {
-              await eachLimited(ids, (id) =>
-                deleteNote(id, trashDates?.get(id)),
-              );
-            } catch {
-              toast.error("No se pudo deshacer la acción");
-            }
-            refresh();
-          },
+      toast.success(t("trashRestored", { count: ids.length }), {
+        undo: async () => {
+          list.prepareCardMotion();
+          try {
+            await eachLimited(ids, (id) => deleteNote(id, trashDates?.get(id)));
+          } catch {
+            toast.error(t("notesUndoFailed"));
+          }
+          refresh();
         },
-      );
+      });
     },
     onError: (_, ids) =>
-      toast.error(`No se pudo restaurar ${ids.length === 1 ? "la nota" : "las notas"}`, {
+      toast.error(t("trashRestoreFailed", { count: ids.length }), {
         retry: () => restore.mutate(ids),
       }),
   });
@@ -98,19 +93,15 @@ export default function TrashPage() {
       list.stopPicking();
       setPendingDelete(null);
       toast.success(
-        all
-          ? "Papelera vaciada"
-          : ids.length === 1
-            ? "Nota eliminada definitivamente"
-            : `${ids.length} notas eliminadas definitivamente`,
+        all ? t("trashEmptied") : t("trashDeleted", { count: ids.length }),
       );
     },
     onError: (_, variables) => {
       refresh();
       toast.error(
         variables.all
-          ? "No se pudo vaciar la papelera"
-          : `No se pudo eliminar ${variables.ids.length === 1 ? "la nota" : "las notas"}`,
+          ? t("trashEmptyFailed")
+          : t("trashDeleteFailed", { count: variables.ids.length }),
         { retry: () => remove.mutate(variables) },
       );
     },
@@ -120,20 +111,20 @@ export default function TrashPage() {
   const renderActions = React.useCallback(
     (note: Note) => (
       <>
-        <Tip label="Restaurar">
+        <Tip label={t("trashRestore")}>
           <IconButton
             size="sm"
-            label="Restaurar"
+            label={t("trashRestore")}
             onClick={() => restoreNotes([note.id])}
           >
             <RotateCcw />
           </IconButton>
         </Tip>
-        <Tip label="Eliminar permanentemente">
+        <Tip label={t("trashDeletePermanently")}>
           <IconButton
             size="sm"
             tone="danger"
-            label="Eliminar permanentemente"
+            label={t("trashDeletePermanently")}
             onClick={() => setPendingDelete({ ids: [note.id] })}
           >
             <Trash2 />
@@ -141,7 +132,7 @@ export default function TrashPage() {
         </Tip>
       </>
     ),
-    [restoreNotes],
+    [restoreNotes, t],
   );
 
   const hasNotes = notes.length > 0;
@@ -155,38 +146,38 @@ export default function TrashPage() {
           <PageTitle
             count={isLoading || loadFailed ? undefined : list.visible.length}
           >
-            Papelera
+            {t("trashTitle")}
           </PageTitle>
         }
         actions={
           hasNotes && (
-            <NoteListActions list={list} placeholder="Buscar en la papelera">
+            <NoteListActions list={list} placeholder={t("trashSearch")}>
               <TopBarButton
                 icon={<Trash2 aria-hidden />}
                 onClick={() =>
                   setPendingDelete({ ids: notes.map((x) => x.id), all: true })
                 }
               >
-                Vaciar papelera
+                {t("trashEmptyAction")}
               </TopBarButton>
             </NoteListActions>
           )
         }
       >
         <p className="m-0 -mt-2 mb-1 text-muted-foreground text-ui">
-          {`Las notas en la papelera se eliminan definitivamente después de ${TRASH_RETENTION_DAYS} días.`}
+          {t("trashSubtitle", { count: TRASH_RETENTION_DAYS })}
         </p>
         <NotesBoardSkeleton loading={isLoading} />
         {loadFailed && (
           <LoadFailedState
-            title="No se pudo cargar la papelera"
+            title={t("trashLoadFailed")}
             onRetry={() => refetch()}
             isRetrying={isFetching}
           />
         )}
         {!isLoading && !loadFailed && !hasNotes && (
-          <EmptyState illustration="trash" title="La papelera está vacía">
-            {`Las notas eliminadas permanecen aquí durante ${TRASH_RETENTION_DAYS} días.`}
+          <EmptyState illustration="trash" title={t("trashEmptyStateTitle")}>
+            {t("trashEmptyStateHelp", { count: TRASH_RETENTION_DAYS })}
           </EmptyState>
         )}
         {hasNotes && !list.visible.length && <NoSearchResults list={list} />}
@@ -213,13 +204,13 @@ export default function TrashPage() {
         actions={[
           {
             key: "restore",
-            label: "Restaurar",
+            label: t("trashRestore"),
             icon: <RotateCcw aria-hidden />,
             onClick: () => restore.mutate(chosenIds),
           },
           {
             key: "forever",
-            label: "Eliminar permanentemente",
+            label: t("trashDeletePermanently"),
             icon: <Trash2 aria-hidden />,
             onClick: () => setPendingDelete({ ids: chosenIds }),
           },
@@ -231,18 +222,20 @@ export default function TrashPage() {
         onOpenChange={(open) => !open && setPendingDelete(null)}
         title={
           pendingDelete?.all
-            ? "¿Vaciar la papelera?"
-            : deleteCount === 1
-              ? "¿Eliminar esta nota permanentemente?"
-              : `¿Eliminar permanentemente ${deleteCount} notas?`
+            ? t("trashEmptyConfirmTitle")
+            : t("trashDeleteConfirmTitle", { count: deleteCount })
         }
         description={
           pendingDelete?.all
-            ? `${deleteCount === 1 ? "1 nota será eliminada" : `${deleteCount} notas serán eliminadas`} de forma permanente. Esta acción no se puede deshacer.`
-            : `Esta acción no se puede deshacer. Las personas con las que ${deleteCount === 1 ? "la compartiste" : "las compartiste"} también perderán el acceso.`
+            ? t("trashEmptyConfirmMessage", { count: deleteCount })
+            : t("trashDeleteConfirmMessage", { count: deleteCount })
         }
-        confirmLabel={pendingDelete?.all ? "Vaciar papelera" : "Eliminar permanentemente"}
-        busyLabel={pendingDelete?.all ? "Vaciando papelera…" : "Eliminando…"}
+        confirmLabel={
+          pendingDelete?.all
+            ? t("trashEmptyAction")
+            : t("trashDeletePermanently")
+        }
+        busyLabel={pendingDelete?.all ? t("trashEmptying") : t("notesDeleting")}
         isPending={remove.isPending}
         onConfirm={() => pendingDelete && remove.mutate(pendingDelete)}
       />

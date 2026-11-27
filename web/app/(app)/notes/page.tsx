@@ -3,6 +3,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   Archive,
+  ArchiveRestore,
   Hash,
   Pin,
   PinOff,
@@ -13,12 +14,17 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useTranslations } from "next-intl";
 import * as React from "react";
 import { AppPage, Fab, PageTitle } from "@/components/layout/app-page";
 import { newNoteHref } from "@/components/layout/sidebar";
 import { Button, IconButton } from "@/components/ui/button";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
-import { EmptyState, LoadFailedState } from "@/components/ui/empty-state";
+import {
+  EmptyState,
+  LoadFailedRow,
+  LoadFailedState,
+} from "@/components/ui/empty-state";
 import { SelectionBar } from "@/components/ui/selection-bar";
 import { toast } from "@/components/ui/toast";
 import { Tip } from "@/components/ui/tooltip";
@@ -40,16 +46,57 @@ import {
   NotesBoardSkeleton,
 } from "@/features/notes/components/notes-board";
 import { ShareDialog } from "@/features/notes/components/share-dialog";
+import { useArchivedNotes } from "@/features/notes/hooks/use-archived-notes";
 import { useNoteList } from "@/features/notes/hooks/use-note-list";
 import { useRefreshNotes } from "@/features/notes/hooks/use-refresh-notes";
 import { deletedNotesText, deleteNotesWarning } from "@/features/notes/trash";
 import type { Note } from "@/features/notes/types";
 import { tagColorStyle, useTagMap } from "@/features/tags";
+import type { Messages } from "@/i18n/messages";
 import { eachLimited } from "@/lib/each";
 import { rememberNewNoteButton } from "@/lib/morph";
-import { plural } from "@/lib/utils";
 
 const NO_NOTES: Note[] = [];
+
+const UNDOABLE_ACTIONS = {
+  pin: {
+    run: (ids: string[]) => bulkPinNotes(ids, true),
+    undo: (ids: string[]) => bulkPinNotes(ids, false),
+    done: "notesPinnedCount",
+    failed: "notesPinFailed",
+  },
+  unpin: {
+    run: (ids: string[]) => bulkPinNotes(ids, false),
+    undo: (ids: string[]) => bulkPinNotes(ids, true),
+    done: "notesUnpinnedCount",
+    failed: "notesUnpinFailed",
+  },
+  archive: {
+    run: (ids: string[]) => bulkArchiveNotes(ids),
+    undo: (ids: string[]) => eachLimited(ids, unarchiveNote),
+    done: "notesArchivedCount",
+    failed: "notesArchiveFailed",
+    isArchived: true,
+  },
+  unarchive: {
+    run: (ids: string[]) => eachLimited(ids, unarchiveNote),
+    undo: (ids: string[]) => bulkArchiveNotes(ids),
+    done: "notesUnarchivedCount",
+    failed: "notesUnarchiveFailed",
+    isArchived: false,
+  },
+} satisfies Record<
+  string,
+  {
+    run: (ids: string[]) => Promise<unknown>;
+    undo: (ids: string[]) => Promise<unknown>;
+    done: keyof Messages;
+    failed: keyof Messages;
+    isArchived?: boolean;
+  }
+>;
+
+type NoteActionKind = keyof typeof UNDOABLE_ACTIONS | "trash";
 
 export default function NotesPage() {
   const tagId = useSearchParams().get("tagId");
@@ -58,6 +105,7 @@ export default function NotesPage() {
 }
 
 function NotesView({ tagId }: { tagId: string | null }) {
+  const t = useTranslations();
   const router = useRouter();
   const searchParams = useSearchParams();
   const refresh = useRefreshNotes();
@@ -76,29 +124,38 @@ function NotesView({ tagId }: { tagId: string | null }) {
   });
   const notes = data ?? NO_NOTES;
   const loadFailed = isError && !data;
-  const list = useNoteList(notes, { pinnedFirst: true });
+
+  const archived = useArchivedNotes(tagId, notes);
+  const list = useNoteList(notes, {
+    pinnedFirst: true,
+    archived: archived.listOptions,
+  });
   const { visible, pinned, others, chosen } = list;
+  const isArchiveLoading = list.hasArchived && archived.query.isLoading;
+  const archiveFailed =
+    list.hasArchived && archived.query.isError && !archived.query.data;
 
   const allPinned = chosen.length > 0 && chosen.every((n) => n.isPinned);
+  const allArchived = chosen.length > 0 && chosen.every((n) => n.isArchived);
 
   const noteAction = useMutation({
     mutationFn: async ({
       kind,
       ids,
     }: {
-      kind: "pin" | "unpin" | "archive" | "trash";
+      kind: NoteActionKind;
       ids: string[];
     }) => {
-      if (kind === "pin" || kind === "unpin")
-        await bulkPinNotes(ids, kind === "pin");
-      else if (kind === "archive") await bulkArchiveNotes(ids);
-      else await bulkDeleteNotes(ids);
+      if (kind === "trash") await bulkDeleteNotes(ids);
+      else await UNDOABLE_ACTIONS[kind].run(ids);
     },
     onMutate: ({ ids }) => {
       list.prepareCardMotion();
       return {
         ownedIds: ids.filter(
-          (id) => notes.find((n) => n.id === id)?.permission === "owner",
+          (id) =>
+            [...notes, ...archived.all].find((n) => n.id === id)?.permission ===
+            "owner",
         ),
       };
     },
@@ -111,44 +168,36 @@ function NotesView({ tagId }: { tagId: string | null }) {
         try {
           await run();
         } catch {
-          toast.error("No se pudo deshacer la acción");
+          toast.error(t("notesUndoFailed"));
         }
         refresh();
       };
-      if (kind === "pin" || kind === "unpin")
-        toast.success(
-          kind === "pin"
-            ? (ids.length === 1 ? "Nota fijada" : `${ids.length} notas fijadas`)
-            : (ids.length === 1 ? "Nota desfijada" : `${ids.length} notas desfijadas`),
-          {
-            undo: () => undo(() => bulkPinNotes(ids, kind !== "pin")),
-          },
-        );
-      else if (kind === "archive")
-        toast.success(
-          ids.length === 1 ? "Nota archivada" : `${ids.length} notas archivadas`,
-          {
-            undo: () => undo(() => eachLimited(ids, unarchiveNote)),
-          },
-        );
-      else {
+      if (kind === "trash") {
         const ownedIds = context?.ownedIds ?? [];
         toast.success(
-          deletedNotesText(ownedIds.length, ids.length - ownedIds.length),
+          deletedNotesText(ownedIds.length, ids.length - ownedIds.length, t),
           ownedIds.length
             ? { undo: () => undo(() => eachLimited(ownedIds, restoreNote)) }
             : undefined,
         );
+        return;
       }
+      const action = UNDOABLE_ACTIONS[kind];
+      const isArchived = "isArchived" in action ? action.isArchived : null;
+      if (isArchived !== null) archived.setArchivedInCache(ids, isArchived);
+      toast.success(t(action.done, { count: ids.length }), {
+        undo: () =>
+          undo(async () => {
+            await action.undo(ids);
+            if (isArchived !== null)
+              archived.setArchivedInCache(ids, !isArchived);
+          }),
+      });
     },
     onError: (_, { kind, ids }) => {
-      const verb = {
-        pin: "fijar",
-        unpin: "desfijar",
-        archive: "archivar",
-        trash: "eliminar",
-      }[kind];
-      toast.error(`No se pudo ${verb} ${ids.length === 1 ? "la nota" : "las notas"}`, {
+      const failed =
+        kind === "trash" ? "notesDeleteFailed" : UNDOABLE_ACTIONS[kind].failed;
+      toast.error(t(failed, { count: ids.length }), {
         retry: () => noteAction.mutate({ kind, ids }),
       });
     },
@@ -162,9 +211,22 @@ function NotesView({ tagId }: { tagId: string | null }) {
   };
 
   const newNote = newNoteHref("/notes", tagId);
-  const noNotes = !isLoading && !loadFailed && notes.length === 0;
-  const noResults = notes.length > 0 && visible.length === 0;
-  const count = isLoading || loadFailed ? undefined : visible.length;
+  const noNotes =
+    !isLoading &&
+    !loadFailed &&
+    notes.length === 0 &&
+    !list.isSearching &&
+    !(tagId && (isArchiveLoading || archiveFailed || archived.tagged.length));
+  const hasArchivedSection = list.archived.length > 0 || archiveFailed;
+  const noResults =
+    list.isSearching &&
+    visible.length === 0 &&
+    !hasArchivedSection &&
+    !isArchiveLoading;
+  const count =
+    isLoading || loadFailed || isArchiveLoading
+      ? undefined
+      : visible.length + list.archived.length;
   const newNoteButton = (
     <Button asChild>
       <Link
@@ -173,7 +235,7 @@ function NotesView({ tagId }: { tagId: string | null }) {
         onClick={(e) => rememberNewNoteButton(e.currentTarget)}
       >
         <Plus aria-hidden />
-        Nueva nota
+        {t("notesNew")}
       </Link>
     </Button>
   );
@@ -194,10 +256,10 @@ function NotesView({ tagId }: { tagId: string | null }) {
       >
         {tag.name}
       </PageTitle>
-      <Tip label="Mostrar todas las notas">
+      <Tip label={t("notesShowAll")}>
         <IconButton
           size="sm"
-          label="Mostrar todas las notas"
+          label={t("notesShowAll")}
           onClick={() => router.push("/notes")}
         >
           <X />
@@ -205,7 +267,7 @@ function NotesView({ tagId }: { tagId: string | null }) {
       </Tip>
     </div>
   ) : (
-    <PageTitle count={count}>Notas</PageTitle>
+    <PageTitle count={count}>{t("notesTitle")}</PageTitle>
   );
 
   const removeCount = confirmRemove?.ids.length ?? 0;
@@ -220,16 +282,25 @@ function NotesView({ tagId }: { tagId: string | null }) {
           !loadFailed && (
             <NoteListActions
               list={list}
-              placeholder={tag ? `Buscar #${tag.name}` : "Buscar notas"}
+              placeholder={
+                tag ? t("notesSearchTag", { tag: tag.name }) : t("notesSearch")
+              }
               autoFocus={searchParams.has("search")}
+              onSearchFocus={archived.loadForSearch}
             />
           )
         }
       >
-        <NotesBoardSkeleton loading={isLoading} />
+        <NotesBoardSkeleton
+          loading={
+            isLoading ||
+            (isArchiveLoading &&
+              (list.isSearching ? !visible.length : !notes.length))
+          }
+        />
         {loadFailed && (
           <LoadFailedState
-            title="No se pudieron cargar tus notas"
+            title={t("notesLoadFailed")}
             onRetry={() => refetch()}
             isRetrying={isFetching}
           />
@@ -238,22 +309,22 @@ function NotesView({ tagId }: { tagId: string | null }) {
           (tag ? (
             <EmptyState
               illustration="notes"
-              title={`No hay notas con la etiqueta #${tag.name}`}
+              title={t("tagsEmptyTitle", { tag: tag.name })}
               action={newNoteButton}
             >
-              Las nuevas notas que crees aquí tendrán esta etiqueta.
+              {t("tagsEmptyHelp")}
             </EmptyState>
           ) : (
             <EmptyState
               illustration="notes"
-              title="Aún no hay notas"
+              title={t("notesEmptyTitle")}
               action={newNoteButton}
             >
-              Crea una nota o importa tus notas desde Google Keep o Markdown en Ajustes.
+              {t("notesEmptyHelp")}
             </EmptyState>
           ))}
         {noResults && <NoSearchResults list={list} />}
-        {visible.length > 0 && (
+        {(visible.length > 0 || (hasArchivedSection && !isLoading)) && (
           <NotesBoard
             ref={list.boardRef}
             layout={list.layout}
@@ -266,7 +337,7 @@ function NotesView({ tagId }: { tagId: string | null }) {
                 ? [
                     {
                       key: "pinned",
-                      label: "Fijadas",
+                      label: t("notesGroupPinned"),
                       icon: <Pin aria-hidden />,
                       notes: pinned,
                     },
@@ -276,8 +347,34 @@ function NotesView({ tagId }: { tagId: string | null }) {
                 ? [
                     {
                       key: "others",
-                      label: pinned.length ? "Otras" : undefined,
+                      label: pinned.length ? t("notesGroupOthers") : undefined,
                       notes: others,
+                    },
+                  ]
+                : []),
+              ...(hasArchivedSection
+                ? [
+                    {
+                      key: "archived",
+                      label: t("notesGroupArchived"),
+                      icon: <Archive aria-hidden />,
+                      notes: list.archived,
+                      fold: list.isArchivedFoldable
+                        ? {
+                            isOpen: list.isArchivedOpen,
+                            onToggle: () => {
+                              list.prepareCardMotion();
+                              archived.toggleFold();
+                            },
+                          }
+                        : undefined,
+                      fallback: archiveFailed ? (
+                        <LoadFailedRow
+                          message={t("notesArchivedLoadFailed")}
+                          onRetry={() => archived.query.refetch()}
+                          isRetrying={archived.query.isFetching}
+                        />
+                      ) : undefined,
                     },
                   ]
                 : []),
@@ -287,7 +384,7 @@ function NotesView({ tagId }: { tagId: string | null }) {
       </AppPage>
 
       {!list.picking && (
-        <Fab label="Nueva nota" asChild>
+        <Fab label={t("notesNew")} asChild>
           <Link
             href={newNote}
             data-new-note="fab"
@@ -307,7 +404,7 @@ function NotesView({ tagId }: { tagId: string | null }) {
         actions={[
           {
             key: "tag",
-            label: "Etiquetar",
+            label: t("notesTag"),
             icon: <TagIcon aria-hidden />,
             onClick: (button) =>
               setTagAnchor((current) => (current ? null : button)),
@@ -315,7 +412,7 @@ function NotesView({ tagId }: { tagId: string | null }) {
           allPinned
             ? {
                 key: "unpin",
-                label: "Desfijar",
+                label: t("notesUnpin"),
                 icon: <PinOff aria-hidden />,
                 onClick: () =>
                   noteAction.mutate({
@@ -325,7 +422,7 @@ function NotesView({ tagId }: { tagId: string | null }) {
               }
             : {
                 key: "pin",
-                label: "Fijar",
+                label: t("notesPin"),
                 icon: <Pin aria-hidden />,
                 onClick: () =>
                   noteAction.mutate({
@@ -333,19 +430,30 @@ function NotesView({ tagId }: { tagId: string | null }) {
                     ids: chosen.filter((n) => !n.isPinned).map((n) => n.id),
                   }),
               },
-          {
-            key: "archive",
-            label: "Archivar",
-            icon: <Archive aria-hidden />,
-            onClick: () =>
-              noteAction.mutate({
-                kind: "archive",
-                ids: chosen.map((n) => n.id),
-              }),
-          },
+          allArchived
+            ? {
+                key: "unarchive",
+                label: t("notesUnarchive"),
+                icon: <ArchiveRestore aria-hidden />,
+                onClick: () =>
+                  noteAction.mutate({
+                    kind: "unarchive",
+                    ids: chosen.map((n) => n.id),
+                  }),
+              }
+            : {
+                key: "archive",
+                label: t("notesArchive"),
+                icon: <Archive aria-hidden />,
+                onClick: () =>
+                  noteAction.mutate({
+                    kind: "archive",
+                    ids: chosen.filter((n) => !n.isArchived).map((n) => n.id),
+                  }),
+              },
           {
             key: "delete",
-            label: "Eliminar",
+            label: t("commonDelete"),
             icon: <Trash2 aria-hidden />,
             onClick: deleteChosen,
           },
@@ -355,13 +463,14 @@ function NotesView({ tagId }: { tagId: string | null }) {
       <ConfirmationDialog
         open={!!confirmRemove}
         onOpenChange={(open) => !open && setConfirmRemove(null)}
-        title={`¿Eliminar ${removeCount === 1 ? "la nota" : `las ${removeCount} notas`}?`}
+        title={t("notesDeleteTitle", { count: removeCount })}
         description={deleteNotesWarning(
           removeCount - removeSharedCount,
           removeSharedCount,
+          t,
         )}
-        confirmLabel="Eliminar"
-        busyLabel="Eliminando…"
+        confirmLabel={t("commonDelete")}
+        busyLabel={t("notesDeleting")}
         isPending={noteAction.isPending}
         onConfirm={() =>
           confirmRemove &&

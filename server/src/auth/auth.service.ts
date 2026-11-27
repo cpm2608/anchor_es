@@ -16,6 +16,7 @@ import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
+import { UserDeletionService } from '../users/user-deletion.service';
 import { UserStatus } from '../generated/prisma/enums';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
@@ -32,6 +33,8 @@ import {
   REFRESH_TOKEN_REUSE_WINDOW_MS,
   REFRESH_TOKEN_VALIDITY_DAYS,
 } from './constants/auth.constants';
+import { coded } from '../common/errors/coded';
+import { ErrorCode } from '../common/errors/error-code';
 
 @Injectable()
 export class AuthService {
@@ -42,6 +45,7 @@ export class AuthService {
     private jwtService: JwtService,
     private settingsService: SettingsService,
     private oidcConfigService: OidcConfigService,
+    private userDeletionService: UserDeletionService,
     @Inject(StorageConfig.KEY)
     private storageConfig: ConfigType<typeof StorageConfig>,
   ) {}
@@ -55,15 +59,22 @@ export class AuthService {
   async register(registerDto: RegisterDto) {
     const oidc = await this.oidcConfigService.getPublicConfig();
     if (oidc.disableInternalAuth) {
-      throw new ForbiddenException(
-        `Email and password sign-up is turned off. Sign up with ${oidc.providerName}.`,
+      throw coded(
+        new ForbiddenException(
+          `Email and password sign-up is turned off. Sign up with ${oidc.providerName}.`,
+        ),
+        ErrorCode.PASSWORD_SIGN_UP_DISABLED,
+        { provider: oidc.providerName },
       );
     }
 
     const registrationMode = await this.settingsService.getRegistrationMode();
 
     if (registrationMode === 'disabled') {
-      throw new ForbiddenException('Registration is disabled');
+      throw coded(
+        new ForbiddenException('Registration is disabled'),
+        ErrorCode.REGISTRATION_DISABLED,
+      );
     }
 
     const existingUser = await this.prisma.user.findUnique({
@@ -71,7 +82,10 @@ export class AuthService {
     });
 
     if (existingUser) {
-      throw new ConflictException('User already exists');
+      throw coded(
+        new ConflictException('User already exists'),
+        ErrorCode.USER_EXISTS,
+      );
     }
 
     const hashedPassword = await bcrypt.hash(
@@ -127,8 +141,12 @@ export class AuthService {
   async login(loginDto: LoginDto) {
     const oidc = await this.oidcConfigService.getPublicConfig();
     if (oidc.disableInternalAuth) {
-      throw new ForbiddenException(
-        `Email and password sign-in is turned off. Sign in with ${oidc.providerName}.`,
+      throw coded(
+        new ForbiddenException(
+          `Email and password sign-in is turned off. Sign in with ${oidc.providerName}.`,
+        ),
+        ErrorCode.PASSWORD_SIGN_IN_DISABLED,
+        { provider: oidc.providerName },
       );
     }
 
@@ -148,13 +166,19 @@ export class AuthService {
     });
 
     if (!user) {
-      throw new UnauthorizedException('Invalid credentials');
+      throw coded(
+        new UnauthorizedException('Invalid credentials'),
+        ErrorCode.INVALID_CREDENTIALS,
+      );
     }
 
     // OIDC users don't have passwords - they must use OIDC login
     if (!user.password) {
-      throw new UnauthorizedException(
-        'This account uses OIDC authentication. Please use the OIDC login option.',
+      throw coded(
+        new UnauthorizedException(
+          'This account uses OIDC authentication. Please use the OIDC login option.',
+        ),
+        ErrorCode.OIDC_ACCOUNT,
       );
     }
 
@@ -164,13 +188,19 @@ export class AuthService {
     );
 
     if (!isPasswordValid) {
-      throw new UnauthorizedException('Invalid credentials');
+      throw coded(
+        new UnauthorizedException('Invalid credentials'),
+        ErrorCode.INVALID_CREDENTIALS,
+      );
     }
 
     // Check if user is pending approval
     if (user.status === UserStatus.pending) {
-      throw new ForbiddenException(
-        'Account pending approval. Please wait for an administrator to approve your account.',
+      throw coded(
+        new ForbiddenException(
+          'Account pending approval. Please wait for an administrator to approve your account.',
+        ),
+        ErrorCode.ACCOUNT_PENDING,
       );
     }
 
@@ -200,7 +230,10 @@ export class AuthService {
     });
 
     if (!storedToken) {
-      throw new UnauthorizedException('Invalid refresh token');
+      throw coded(
+        new UnauthorizedException('Invalid refresh token'),
+        ErrorCode.REFRESH_TOKEN_INVALID,
+      );
     }
 
     // Check if token has expired
@@ -209,12 +242,18 @@ export class AuthService {
       await this.prisma.refreshToken.deleteMany({
         where: { id: storedToken.id },
       });
-      throw new UnauthorizedException('Refresh token has expired');
+      throw coded(
+        new UnauthorizedException('Refresh token has expired'),
+        ErrorCode.REFRESH_TOKEN_EXPIRED,
+      );
     }
 
     // Check if user is still active
     if (storedToken.user.status === UserStatus.pending) {
-      throw new UnauthorizedException('Account pending approval');
+      throw coded(
+        new UnauthorizedException('Account pending approval'),
+        ErrorCode.ACCOUNT_PENDING,
+      );
     }
 
     // Generate new token pair
@@ -251,11 +290,17 @@ export class AuthService {
     });
 
     if (!user) {
-      throw new ForbiddenException('User not found');
+      throw coded(
+        new ForbiddenException('User not found'),
+        ErrorCode.USER_NOT_FOUND,
+      );
     }
 
     if (user.status !== UserStatus.active) {
-      throw new ForbiddenException('Account pending approval');
+      throw coded(
+        new ForbiddenException('Account pending approval'),
+        ErrorCode.ACCOUNT_PENDING,
+      );
     }
 
     return { apiToken: user.apiToken };
@@ -268,11 +313,17 @@ export class AuthService {
     });
 
     if (!user) {
-      throw new ForbiddenException('User not found');
+      throw coded(
+        new ForbiddenException('User not found'),
+        ErrorCode.USER_NOT_FOUND,
+      );
     }
 
     if (user.status !== UserStatus.active) {
-      throw new ForbiddenException('Account pending approval');
+      throw coded(
+        new ForbiddenException('Account pending approval'),
+        ErrorCode.ACCOUNT_PENDING,
+      );
     }
 
     await this.prisma.user.update({
@@ -290,11 +341,17 @@ export class AuthService {
     });
 
     if (!user) {
-      throw new ForbiddenException('User not found');
+      throw coded(
+        new ForbiddenException('User not found'),
+        ErrorCode.USER_NOT_FOUND,
+      );
     }
 
     if (user.status !== UserStatus.active) {
-      throw new ForbiddenException('Account pending approval');
+      throw coded(
+        new ForbiddenException('Account pending approval'),
+        ErrorCode.ACCOUNT_PENDING,
+      );
     }
 
     const apiToken = await this.generateUniqueApiToken();
@@ -313,13 +370,19 @@ export class AuthService {
     });
 
     if (!user) {
-      throw new ForbiddenException('User not found');
+      throw coded(
+        new ForbiddenException('User not found'),
+        ErrorCode.USER_NOT_FOUND,
+      );
     }
 
     // OIDC users don't have passwords
     if (!user.password) {
-      throw new BadRequestException(
-        'Password change is not available for OIDC-authenticated users. Please change your password through your identity provider.',
+      throw coded(
+        new BadRequestException(
+          'Password change is not available for OIDC-authenticated users. Please change your password through your identity provider.',
+        ),
+        ErrorCode.PASSWORD_CHANGE_UNAVAILABLE,
       );
     }
 
@@ -330,7 +393,10 @@ export class AuthService {
     );
 
     if (!isCurrentPasswordValid) {
-      throw new ForbiddenException('Current password is incorrect');
+      throw coded(
+        new ForbiddenException('Current password is incorrect'),
+        ErrorCode.CURRENT_PASSWORD_INCORRECT,
+      );
     }
 
     // Check if new password is different from current password
@@ -340,8 +406,11 @@ export class AuthService {
     );
 
     if (isSamePassword) {
-      throw new BadRequestException(
-        'New password must be different from current password',
+      throw coded(
+        new BadRequestException(
+          'New password must be different from current password',
+        ),
+        ErrorCode.PASSWORD_UNCHANGED,
       );
     }
 
@@ -359,6 +428,51 @@ export class AuthService {
     return { message: 'Password changed successfully' };
   }
 
+  async deleteAccount(userId: string, password?: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { password: true, isAdmin: true },
+    });
+
+    if (!user) {
+      throw coded(
+        new ForbiddenException('User not found'),
+        ErrorCode.USER_NOT_FOUND,
+      );
+    }
+
+    // Accounts from a sign-in provider have no password to check.
+    if (user.password) {
+      const isPasswordValid =
+        !!password && (await bcrypt.compare(password, user.password));
+      if (!isPasswordValid) {
+        throw coded(
+          new ForbiddenException('Current password is incorrect'),
+          ErrorCode.CURRENT_PASSWORD_INCORRECT,
+        );
+      }
+    }
+
+    if (user.isAdmin) {
+      const [adminCount, userCount] = await Promise.all([
+        this.prisma.user.count({ where: { isAdmin: true } }),
+        this.prisma.user.count(),
+      ]);
+      if (adminCount === 1 && userCount > 1) {
+        throw coded(
+          new ConflictException(
+            'Make someone else an admin before deleting this account',
+          ),
+          ErrorCode.LAST_ADMIN,
+        );
+      }
+    }
+
+    await this.userDeletionService.deleteUser(userId);
+
+    return { message: 'Account deleted' };
+  }
+
   async updateProfile(userId: string, updateProfileDto: UpdateProfileDto) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -366,7 +480,10 @@ export class AuthService {
     });
 
     if (!user) {
-      throw new ForbiddenException('User not found');
+      throw coded(
+        new ForbiddenException('User not found'),
+        ErrorCode.USER_NOT_FOUND,
+      );
     }
 
     try {
@@ -387,8 +504,9 @@ export class AuthService {
 
       return updatedUser;
     } catch {
-      throw new BadRequestException(
-        'Failed to update profile. Please try again.',
+      throw coded(
+        new BadRequestException('Failed to update profile. Please try again.'),
+        ErrorCode.PROFILE_UPDATE_FAILED,
       );
     }
   }
@@ -400,7 +518,10 @@ export class AuthService {
     });
 
     if (!user) {
-      throw new ForbiddenException('User not found');
+      throw coded(
+        new ForbiddenException('User not found'),
+        ErrorCode.USER_NOT_FOUND,
+      );
     }
 
     const uploadsDir = this.storageConfig.profilesDir;
@@ -448,8 +569,11 @@ export class AuthService {
       if (fileSaved) {
         await deleteFileIfExists(filePath, this.logger);
       }
-      throw new BadRequestException(
-        'Failed to upload profile image. Please try again.',
+      throw coded(
+        new BadRequestException(
+          'Failed to upload profile image. Please try again.',
+        ),
+        ErrorCode.PROFILE_IMAGE_UPLOAD_FAILED,
       );
     }
   }
@@ -461,7 +585,10 @@ export class AuthService {
     });
 
     if (!user) {
-      throw new ForbiddenException('User not found');
+      throw coded(
+        new ForbiddenException('User not found'),
+        ErrorCode.USER_NOT_FOUND,
+      );
     }
 
     const oldImagePath: string | null = user.profileImage || null;
@@ -489,8 +616,11 @@ export class AuthService {
 
       return updatedUser;
     } catch {
-      throw new BadRequestException(
-        'Failed to remove profile image. Please try again.',
+      throw coded(
+        new BadRequestException(
+          'Failed to remove profile image. Please try again.',
+        ),
+        ErrorCode.PROFILE_IMAGE_REMOVE_FAILED,
       );
     }
   }
@@ -520,8 +650,11 @@ export class AuthService {
       }
     }
 
-    throw new BadRequestException(
-      'Failed to generate API token. Please try again.',
+    throw coded(
+      new BadRequestException(
+        'Failed to generate API token. Please try again.',
+      ),
+      ErrorCode.API_TOKEN_FAILED,
     );
   }
 

@@ -11,6 +11,7 @@ import {
   TriangleAlert,
   Upload,
 } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
 import * as React from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,15 +26,17 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { FieldDescription, FieldError } from "@/components/ui/field";
-import { cn, plural } from "@/lib/utils";
+import type { Translate } from "@/i18n/translate";
+import { cn } from "@/lib/utils";
 import type { PickedFile } from "../adapters/zip";
 import { type ImportReport, useImport } from "../hooks/use-import";
+import { importIssueText } from "../import-text";
 import {
   fromDataTransfer,
   fromFileList,
   MAX_PICKED_FILES,
 } from "../picked-files";
-import type { ImportSkippedItem } from "../types";
+import type { ImportSkippedItem, ParsedImport } from "../types";
 
 interface ImportDialogProps {
   open: boolean;
@@ -41,15 +44,28 @@ interface ImportDialogProps {
 }
 
 /** “takeout.zip”, “Obsidian vault” (a folder), or “12 files”. */
-function pickedName(files: PickedFile[]) {
+function pickedName(files: PickedFile[], t: Translate) {
   if (files.length === 1) return files[0].file.name;
   const roots = new Set(files.map((f) => f.path.split("/")[0]));
   return roots.size === 1 && files[0].path.includes("/")
     ? [...roots][0]
-    : plural(files.length, "file");
+    : t("importFileCount", { count: files.length });
+}
+
+function formatLabel(formatId: ParsedImport["formatId"], t: Translate) {
+  switch (formatId) {
+    case "anchor":
+      return t("importFormatAnchor");
+    case "google-keep":
+      return "Google Keep";
+    case "markdown":
+      return t("importFormatMarkdown");
+  }
 }
 
 export function ImportDialog({ open, onOpenChange }: ImportDialogProps) {
+  const t = useTranslations();
+  const locale = useLocale();
   const importer = useImport();
   const [name, setName] = React.useState("");
   const [isFolder, setIsFolder] = React.useState(false);
@@ -63,7 +79,7 @@ export function ImportDialog({ open, onOpenChange }: ImportDialogProps) {
 
   const pick = (files: PickedFile[], isDropTruncated = false) => {
     if (!files.length) return;
-    setName(pickedName(files));
+    setName(pickedName(files, t));
     setIsFolder(files.length > 1 && files[0].path.includes("/"));
     setIsTruncated(isDropTruncated);
     importer.selectFiles(files);
@@ -80,10 +96,8 @@ export function ImportDialog({ open, onOpenChange }: ImportDialogProps) {
         onEscapeKeyDown={(e) => importer.isRunning && e.preventDefault()}
       >
         <DialogHeader>
-          <DialogTitle>Importar notas</DialogTitle>
-          <DialogDescription>
-            Importa desde una copia de seguridad de Anchor, una exportación de Google Keep o archivos Markdown.
-          </DialogDescription>
+          <DialogTitle>{t("importTitle")}</DialogTitle>
+          <DialogDescription>{t("importDescription")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="gap-3">
           {step === "pick" && (
@@ -106,26 +120,41 @@ export function ImportDialog({ open, onOpenChange }: ImportDialogProps) {
                 <div className="grid flex-1 leading-[1.35]">
                   <b className="truncate font-semibold text-ui">{name}</b>
                   <small className="text-muted-foreground text-small">
-                    {parsed.formatLabel}
+                    {formatLabel(parsed.formatId, t)}
                   </small>
                 </div>
                 <Button variant="quiet" size="sm" onClick={importer.reset}>
-                  Cambiar
+                  {t("importChangeFile")}
                 </Button>
               </div>
               <div className="grid grid-cols-3 gap-2">
-                <Stat count={parsed.notes.length} one="nota" many="notas" />
-                <Stat count={importer.previewTagCount} one="etiqueta" many="etiquetas" />
-                <Stat count={parsed.attachmentCount} one="adjunto" many="adjuntos" />
+                <Stat
+                  count={parsed.notes.length}
+                  label={t("importStatNotes", { count: parsed.notes.length })}
+                />
+                <Stat
+                  count={importer.previewTagCount}
+                  label={t("importStatTags", {
+                    count: importer.previewTagCount,
+                  })}
+                />
+                <Stat
+                  count={parsed.attachmentCount}
+                  label={t("importStatAttachments", {
+                    count: parsed.attachmentCount,
+                  })}
+                />
               </div>
               {isTruncated && (
                 <FieldDescription>
-                  {`Solo se leyeron los primeros ${MAX_PICKED_FILES.toLocaleString("es-ES")} archivos.`}
+                  {t("importTruncated", { count: MAX_PICKED_FILES })}
                 </FieldDescription>
               )}
               {parsed.skipped.length > 0 && (
                 <Issues
-                  title={`${parsed.skipped.length === 1 ? "1 elemento será omitido" : `${parsed.skipped.length} elementos serán omitidos`}`}
+                  title={t("importWillBeSkipped", {
+                    count: parsed.skipped.length,
+                  })}
                   items={parsed.skipped}
                 />
               )}
@@ -133,16 +162,16 @@ export function ImportDialog({ open, onOpenChange }: ImportDialogProps) {
                 <CheckRow
                   checked={importer.options.skipExisting}
                   onChange={(v) => importer.setOption("skipExisting", v)}
-                  label="Omitir notas que ya existan"
-                  hint="De lo contrario, se importarán como copias."
+                  label={t("importSkipExisting")}
+                  hint={t("importSkipExistingHint")}
                 />
               )}
               {parsed.formatId === "markdown" && parsed.hasFolders && (
                 <CheckRow
                   checked={importer.options.folderTags}
                   onChange={(v) => importer.setOption("folderTags", v)}
-                  label="Usar nombres de carpeta como etiquetas"
-                  hint="Las categorías de Nextcloud y carpetas de Obsidian se convierten en etiquetas."
+                  label={t("importFolderTags")}
+                  hint={t("importFolderTagsHint")}
                 />
               )}
             </>
@@ -153,19 +182,26 @@ export function ImportDialog({ open, onOpenChange }: ImportDialogProps) {
               <div className="flex justify-between font-medium text-control tabular-nums">
                 <span>
                   {progress?.phase === "attachments"
-                    ? `Subiendo archivos adjuntos ${progress.done} de ${progress.total}`
-                    : `Importando notas ${progress?.done ?? 0} de ${progress?.total ?? parsed?.notes.length ?? 0}`}
+                    ? t("importProgressAttachments", {
+                        done: progress.done,
+                        total: progress.total,
+                      })
+                    : t("importProgressNotes", {
+                        done: progress?.done ?? 0,
+                        total: progress?.total ?? parsed?.notes.length ?? 0,
+                      })}
                 </span>
                 <span>
-                  {progress?.total
-                    ? Math.round((progress.done / progress.total) * 100)
-                    : 0}
-                  %
+                  {new Intl.NumberFormat(locale, { style: "percent" }).format(
+                    progress?.total
+                      ? Math.round((progress.done / progress.total) * 100) / 100
+                      : 0,
+                  )}
                 </span>
               </div>
               <div
                 role="progressbar"
-                aria-label="Importar"
+                aria-label={t("importProgressLabel")}
                 aria-valuemin={0}
                 aria-valuemax={progress?.total ?? 0}
                 aria-valuenow={progress?.done ?? 0}
@@ -184,9 +220,7 @@ export function ImportDialog({ open, onOpenChange }: ImportDialogProps) {
               {stopped ? (
                 <FieldError>{importer.runError}</FieldError>
               ) : (
-                <FieldDescription>
-                  Mantén esta pestaña abierta hasta que finalice la importación.
-                </FieldDescription>
+                <FieldDescription>{t("importKeepTabOpen")}</FieldDescription>
               )}
             </div>
           )}
@@ -196,33 +230,33 @@ export function ImportDialog({ open, onOpenChange }: ImportDialogProps) {
         <DialogFooter>
           {step === "pick" && (
             <Button variant="quiet" onClick={() => close(false)}>
-              Cancelar
+              {t("commonCancel")}
             </Button>
           )}
           {step === "preview" && parsed && (
             <>
               <Button variant="quiet" onClick={() => close(false)}>
-                Cancelar
+                {t("commonCancel")}
               </Button>
               <Button onClick={importer.start} disabled={!parsed.notes.length}>
                 <Upload aria-hidden />
-                Importar {parsed.notes.length === 1 ? "1 nota" : `${parsed.notes.length} notas`}
+                {t("importStart", { count: parsed.notes.length })}
               </Button>
             </>
           )}
           {stopped && (
             <>
               <Button variant="quiet" onClick={() => close(false)}>
-                Cerrar
+                {t("commonClose")}
               </Button>
               <Button onClick={importer.retry}>
                 <RotateCw aria-hidden />
-                Reintentar
+                {t("commonRetry")}
               </Button>
             </>
           )}
           {step === "report" && (
-            <Button onClick={() => close(false)}>Listo</Button>
+            <Button onClick={() => close(false)}>{t("commonDone")}</Button>
           )}
         </DialogFooter>
       </DialogContent>
@@ -241,6 +275,7 @@ function DropArea({
   error: string | null;
   onFiles: (files: PickedFile[], isTruncated?: boolean) => void;
 }) {
+  const t = useTranslations();
   const inputRef = React.useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = React.useState(false);
   const errorId = React.useId();
@@ -295,22 +330,24 @@ function DropArea({
         {reading ? (
           <>
             <LoaderCircle aria-hidden className="animate-spin" />
-            <b className="font-semibold text-lead">Leyendo {name}…</b>
+            <b className="font-semibold text-lead">
+              {t("importReading", { name })}
+            </b>
             <span className="text-meta text-muted-foreground">
-              Las exportaciones grandes pueden tardar unos segundos.
+              {t("importReadingHint")}
             </span>
           </>
         ) : (
           <>
             <FileArchive aria-hidden />
-            <b className="font-semibold text-lead">
-              Arrastra un archivo zip o una carpeta aquí
-            </b>
+            <b className="font-semibold text-lead">{t("importDropTitle")}</b>
             <span className="text-meta text-muted-foreground">
-              o haz clic para elegir archivos
+              {t("importDropHint")}
             </span>
             <span className="mt-1 flex flex-wrap justify-center gap-1.5">
-              <Badge className="bg-foreground/5">Copia de seguridad Anchor</Badge>
+              <Badge className="bg-foreground/5">
+                {t("importFormatAnchor")}
+              </Badge>
               <Badge className="bg-foreground/5">Google Keep</Badge>
               <Badge className="bg-foreground/5">Markdown</Badge>
             </span>
@@ -334,13 +371,11 @@ function DropArea({
   );
 }
 
-function Stat({ count, one, many }: { count: number; one: string; many?: string }) {
+function Stat({ count, label }: { count: number; label: string }) {
   return (
     <div className="grid gap-0.5 rounded-xl px-3.5 py-3 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--border)_70%,transparent)]">
       <b className="text-page tabular-nums">{count}</b>
-      <span className="text-muted-foreground text-small">
-        {count === 1 ? one : (many ?? `${one}s`)}
-      </span>
+      <span className="text-muted-foreground text-small">{label}</span>
     </div>
   );
 }
@@ -384,6 +419,7 @@ function Issues({
   items: ImportSkippedItem[];
   open?: boolean;
 }) {
+  const t = useTranslations();
   return (
     <details
       open={open}
@@ -400,7 +436,11 @@ function Issues({
       <ul className="m-0 grid max-h-44 gap-1 overflow-auto pr-3 pb-2.5 pl-8">
         {items.map((entry, i) => (
           <li key={i} className="wrap-break-word">
-            <b className="font-semibold">{entry.item}</b>: {entry.reason}
+            {t.rich("importIssueLine", {
+              item: entry.item,
+              reason: importIssueText(entry, t),
+              b: (chunks) => <b className="font-semibold">{chunks}</b>,
+            })}
           </li>
         ))}
       </ul>
@@ -409,16 +449,19 @@ function Issues({
 }
 
 function Report({ report }: { report: ImportReport }) {
+  const t = useTranslations();
   const issueCount = report.issues.length;
   const imported = report.created + report.remapped;
-  const pills = [
-    [report.created, "importadas"],
-    [report.remapped, "importadas como copias"],
-    [report.skipped, "ya existían"],
-    [report.failed, "fallaron"],
-    [report.attachmentsUploaded, "adjuntos subidos"],
-    [report.attachmentsFailed, "adjuntos fallidos"],
-  ].filter(([count]) => count) as [number, string][];
+  const pills = (
+    [
+      ["importReportCreated", report.created],
+      ["importReportRemapped", report.remapped],
+      ["importReportSkipped", report.skipped],
+      ["importReportFailed", report.failed],
+      ["importReportAttachmentsUploaded", report.attachmentsUploaded],
+      ["importReportAttachmentsFailed", report.attachmentsFailed],
+    ] as const
+  ).filter(([, count]) => count);
   return (
     <>
       <div className="flex items-center gap-2.5 font-semibold text-lead [&>svg]:size-5.5">
@@ -430,35 +473,42 @@ function Report({ report }: { report: ImportReport }) {
           <CircleAlert aria-hidden className="text-muted-foreground" />
         )}
         {imported || report.skipped
-          ? `${imported === 1 ? "1 nota importada" : `${imported} notas importadas`}${issueCount ? `, ${issueCount} ${issueCount === 1 ? "requiere" : "requieren"} atención` : ""}`
-          : "No se importó nada"}
+          ? issueCount
+            ? t("importReportImportedWithIssues", {
+                count: imported,
+                issues: issueCount,
+              })
+            : t("importReportImported", { count: imported })
+          : t("importReportNothing")}
       </div>
       {pills.length > 1 && (
         <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
-          {pills.map(([count, label]) => (
+          {pills.map(([key, count]) => (
             <li
-              key={label}
+              key={key}
               className="rounded-pill bg-muted px-2.5 py-1 text-meta text-muted-foreground"
             >
-              <b className="font-semibold text-foreground tabular-nums">
-                {count}
-              </b>{" "}
-              {label}
+              {t.rich(key, {
+                count,
+                b: (chunks) => (
+                  <b className="font-semibold text-foreground tabular-nums">
+                    {chunks}
+                  </b>
+                ),
+              })}
             </li>
           ))}
         </ul>
       )}
       {issueCount > 0 && (
         <Issues
-          title={`${issueCount === 1 ? "1 elemento requiere" : `${issueCount} elementos requieren`} atención`}
+          title={t("importNeedAttention", { count: issueCount })}
           items={report.issues}
           open
         />
       )}
       {report.restoredTrashed && (
-        <FieldDescription>
-          Las notas restauradas a la papelera tendrán 30 días a partir de ahora.
-        </FieldDescription>
+        <FieldDescription>{t("importRestoredTrashed")}</FieldDescription>
       )}
     </>
   );

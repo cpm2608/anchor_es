@@ -1,7 +1,8 @@
 "use client";
 
-import { GripVertical } from "lucide-react";
+import { ChevronDown, GripVertical } from "lucide-react";
 import dynamic from "next/dynamic";
+import { useTranslations } from "next-intl";
 import Delta from "quill-delta";
 import {
   forwardRef,
@@ -42,17 +43,24 @@ import {
 import { registerNoteFormats } from "../../quill-formats";
 import {
   targetHandlesOwnUndo,
+  type UndoRedoAction,
   undoRedoActionForKeyEvent,
 } from "../../undo-shortcuts";
+import { checkedItemsLabel } from "./checked-folds";
 import { CodeCopyButtons } from "./code-copy-buttons";
 import { SelectionToolbar } from "./highlight-tools";
 import { LinkBubble } from "./link-bubble";
 import { LinkPopover } from "./link-popover";
 import { QuillToolbar } from "./quill-toolbar";
 import { SlashMenu } from "./slash-menu";
+import type { UndoableEdit } from "./undoable-edit";
+import { useCheckedFolds } from "./use-checked-folds";
 import { useChecklistBoxes } from "./use-checklist-boxes";
 import { scrollerOf, useChecklistDrag } from "./use-checklist-drag";
+import { useChecklistEdits } from "./use-checklist-edits";
 import { useChecklistSort } from "./use-checklist-sort";
+import { useCodeIndents } from "./use-code-indents";
+import { type FirstLineHandlers, useFirstLine } from "./use-first-line";
 
 // Our formats must be registered before any note opens.
 // biome-ignore lint/suspicious/noExplicitAny: react-quill-new's dynamic() wrapper drops the ref types
@@ -142,6 +150,8 @@ interface RichTextEditorProps {
   readOnly?: boolean;
   onAddAttachment?: () => void;
   below?: React.ReactNode;
+  noteId?: string;
+  firstLine?: FirstLineHandlers;
 }
 
 export interface RichTextEditorHandle {
@@ -149,6 +159,15 @@ export interface RichTextEditorHandle {
   /** False when read-only. */
   focusEnd: (extend: boolean) => boolean;
   startList: (kind: "unchecked" | "bullet") => void;
+  /** Null until the text is there. */
+  checklistCount: () => { items: number; checked: number } | null;
+  /** Null when nothing is checked. */
+  uncheckAll: () => UndoableEdit | null;
+  deleteChecked: () => UndoableEdit | null;
+  /** False when the text didn't change. */
+  addFirstLine: (text: string) => boolean;
+  historyDepth: () => { undo: number; redo: number };
+  undoOrRedoText: (action: UndoRedoAction) => void;
 }
 
 export const RichTextEditor = forwardRef<
@@ -159,13 +178,16 @@ export const RichTextEditor = forwardRef<
     {
       value,
       onChange,
-      placeholder = "Start typing...",
+      placeholder,
       readOnly = false,
       onAddAttachment,
       below,
+      noteId,
+      firstLine,
     },
     ref,
   ) => {
+    const t = useTranslations();
     const quillRef = useRef<{ getEditor: () => QuillInstance }>(null);
     const rootRef = useRef<HTMLDivElement>(null);
     const [editorContainerEl, setEditorContainerEl] =
@@ -213,12 +235,20 @@ export const RichTextEditor = forwardRef<
       enabled: !readOnly,
     });
     useChecklistBoxes({ containerEl: editorContainerEl, getQuill, readOnly });
+    useCodeIndents({ containerEl: editorContainerEl });
+    const checkedFolds = useCheckedFolds({
+      containerEl: editorContainerEl,
+      getQuill,
+      isEnabled: sortChecklistItems,
+      noteId,
+    });
     const checklistSort = useChecklistSort({
       containerEl: editorContainerEl,
       getQuill,
       isEnabled: sortChecklistItems,
       onSlideStart: checklistDrag.pauseHandle,
       onSlideEnd: checklistDrag.resumeHandle,
+      isFoldActive: checkedFolds.isActive,
     });
 
     useEffect(() => {
@@ -253,6 +283,12 @@ export const RichTextEditor = forwardRef<
       parseStoredContent(longContent ? "" : value),
     );
     const previousContents = useRef(editorValue);
+    const checklistEdits = useChecklistEdits({
+      getQuill,
+      readOnly,
+      contentsRef: previousContents,
+      onBeforeEdit: checklistSort.cancel,
+    });
     const [appliedValue, setAppliedValue] = useState(value);
     const [incomingValue, setIncomingValue] = useState<string | null>(null);
     if (value !== appliedValue) {
@@ -317,10 +353,12 @@ export const RichTextEditor = forwardRef<
         source: "user" | "api" | "silent" | string,
         editor: QuillInstance,
       ) => {
+        checkedFolds.refresh();
         const currentDelta = editor.getContents() as QuillDelta;
         const before = previousContents.current;
         previousContents.current = currentDelta;
         setEditorValue(currentDelta);
+        checklistEdits.follow(changeDelta as QuillDelta);
 
         // Ignore non-user changes (hydration, API updates)
         if (source !== "user" || readOnly) return;
@@ -330,7 +368,11 @@ export const RichTextEditor = forwardRef<
         const quill = getQuill();
         // Quill sets ignoreChange while it applies Undo or Redo.
         if (quill?.history.ignoreChange) checklistSort.cancel();
-        else if (quill && !checklistSort.isSorting()) {
+        else if (
+          quill &&
+          !checklistSort.isSorting() &&
+          !checklistEdits.isApplying()
+        ) {
           checklistSort.noteChange(changeDelta as QuillDelta, before);
           queueMicrotask(() => {
             startTypedBlock(quill, changeDelta as QuillDelta);
@@ -340,7 +382,14 @@ export const RichTextEditor = forwardRef<
         onChange(currentStr);
         setToolbarUpdateKey((k) => k + 1);
       },
-      [checklistSort, getQuill, onChange, readOnly],
+      [
+        checkedFolds.refresh,
+        checklistEdits,
+        checklistSort,
+        getQuill,
+        onChange,
+        readOnly,
+      ],
     );
     // A format set at a bare caret changes neither the text nor the selection.
     useEffect(() => {
@@ -351,11 +400,17 @@ export const RichTextEditor = forwardRef<
       return () => el.removeEventListener("formatchange", bump);
     }, [editorContainerEl]);
 
-    const handleSelectionChange = useCallback(() => {
-      if (isFocused) {
-        setToolbarUpdateKey((k) => k + 1);
-      }
-    }, [isFocused]);
+    const { revealSelection } = checkedFolds;
+    const handleSelectionChange = useCallback(
+      (range: { index: number; length: number } | null, source?: string) => {
+        if (range && !range.length && source !== "silent")
+          revealSelection(range.index);
+        if (isFocused) {
+          setToolbarUpdateKey((k) => k + 1);
+        }
+      },
+      [isFocused, revealSelection],
+    );
 
     // A selection must not grow out of a pending format's placeholder.
     useEffect(() => {
@@ -402,6 +457,13 @@ export const RichTextEditor = forwardRef<
       el.addEventListener("keydown", onKey, true);
       return () => el.removeEventListener("keydown", onKey, true);
     }, [editorContainerEl, getQuill, readOnly]);
+
+    const undoOrRedo = useFirstLine({
+      containerEl: editorContainerEl,
+      getQuill,
+      readOnly,
+      handlers: firstLine,
+    });
 
     useEffect(() => {
       const el = editorContainerEl;
@@ -494,12 +556,15 @@ export const RichTextEditor = forwardRef<
       } catch {}
     }, []);
 
-    const copyLinkToClipboard = useCallback((url: string) => {
-      copyText(url).then(
-        () => toast.success("Link copied"),
-        () => toast.error("Couldn’t copy the link"),
-      );
-    }, []);
+    const copyLinkToClipboard = useCallback(
+      (url: string) => {
+        copyText(url).then(
+          () => toast.success(t("editorLinkCopied")),
+          () => toast.error(t("editorLinkCopyFailed")),
+        );
+      },
+      [t],
+    );
 
     const openLinkDialog = useCallback(() => {
       const quill = quillRef.current?.getEditor?.() as QuillInstance | null;
@@ -664,10 +729,44 @@ export const RichTextEditor = forwardRef<
           quill.format("list", kind, "user");
           setIsFocused(true);
         },
+        checklistCount: checklistEdits.count,
+        uncheckAll: checklistEdits.uncheckAll,
+        deleteChecked: checklistEdits.deleteChecked,
+        addFirstLine: (text: string) => {
+          const quill = readOnly ? null : getQuill();
+          if (!quill) return false;
+          const [first] = quill.getLine(0);
+          const isBlank =
+            !!first &&
+            first.length() === 1 &&
+            !Object.keys(first.formats()).length;
+          const isChanging = !!text || !isBlank;
+          if (isChanging) {
+            quill.history.cutoff();
+            quill.updateContents(
+              { ops: [{ insert: isBlank ? text : `${text}\n` }] },
+              "user",
+            );
+            quill.history.cutoff();
+          }
+          quill.setSelection(0, 0, "user");
+          setIsFocused(true);
+          return isChanging;
+        },
+        historyDepth: () => {
+          const stack = getQuill()?.history.stack;
+          return {
+            undo: stack?.undo.length ?? 0,
+            redo: stack?.redo.length ?? 0,
+          };
+        },
+        undoOrRedoText: (action: UndoRedoAction) =>
+          getQuill()?.history[action](),
       }),
-      [readOnly],
+      [checklistEdits, getQuill, readOnly],
     );
 
+    const textLabel = t("editorNoteText");
     useEffect(() => {
       const host = editorContainerEl;
       if (!host || readOnly) return;
@@ -676,7 +775,7 @@ export const RichTextEditor = forwardRef<
         if (!root || root.getAttribute("role") === "textbox") return;
         root.setAttribute("role", "textbox");
         root.setAttribute("aria-multiline", "true");
-        root.setAttribute("aria-label", "Note text");
+        root.setAttribute("aria-label", textLabel);
       };
       markTextbox();
       const observer = new MutationObserver(markTextbox);
@@ -688,8 +787,9 @@ export const RichTextEditor = forwardRef<
         root?.removeAttribute("aria-multiline");
         root?.removeAttribute("aria-label");
       };
-    }, [editorContainerEl, readOnly]);
+    }, [editorContainerEl, readOnly, textLabel]);
 
+    const readOnlyLabel = t("editorNoteTextReadOnly");
     useEffect(() => {
       const host = editorContainerEl;
       if (!host || !readOnly) return;
@@ -698,7 +798,7 @@ export const RichTextEditor = forwardRef<
         if (!root || root.getAttribute("role") === "region") return;
         root.tabIndex = 0;
         root.setAttribute("role", "region");
-        root.setAttribute("aria-label", "Note text, read-only");
+        root.setAttribute("aria-label", readOnlyLabel);
       };
       markReadOnly();
       const observer = new MutationObserver(markReadOnly);
@@ -722,7 +822,7 @@ export const RichTextEditor = forwardRef<
         root?.removeAttribute("role");
         root?.removeAttribute("aria-label");
       };
-    }, [editorContainerEl, readOnly]);
+    }, [editorContainerEl, readOnly, readOnlyLabel]);
 
     // Runs before Quill's own paste handler.
     useEffect(() => {
@@ -762,12 +862,11 @@ export const RichTextEditor = forwardRef<
           (target !== document.body && !root.contains(target))
         )
           return;
-        const quill = quillRef.current?.getEditor?.() as QuillInstance | null;
-        quill?.history[action]();
+        undoOrRedo(action);
       };
       document.addEventListener("keydown", handler);
       return () => document.removeEventListener("keydown", handler);
-    }, [readOnly, linkDialogState.open]);
+    }, [readOnly, linkDialogState.open, undoOrRedo]);
 
     return (
       <div ref={rootRef} className="rte">
@@ -778,20 +877,23 @@ export const RichTextEditor = forwardRef<
             updateKey={toolbarUpdateKey}
             onOpenLinkDialog={openLinkDialog}
             onAddAttachment={onAddAttachment}
+            onUndoRedo={undoOrRedo}
           />
         )}
         <div
           ref={setEditorContainerEl}
           className={cn("anchor-quill", readOnly && "read-only")}
           data-building={longContent ? "" : undefined}
+          data-folds={checkedFolds.scopeId}
         >
+          <style ref={checkedFolds.styleRef} />
           {longContent && (
             <p
               role="status"
               className="m-0 flex items-center gap-2 pt-1 text-note-muted text-meta"
             >
               <StatusRing turning />
-              Loading the note…
+              {t("editorLoadingNote")}
             </p>
           )}
           <ReactQuill
@@ -804,7 +906,7 @@ export const RichTextEditor = forwardRef<
             onBlur={handleBlur}
             modules={QUILL_MODULES}
             formats={QUILL_FORMATS}
-            placeholder={placeholder}
+            placeholder={placeholder ?? t("editorPlaceholder")}
             readOnly={readOnly || !!longContent}
             useSemanticHTML={false}
           />
@@ -820,7 +922,7 @@ export const RichTextEditor = forwardRef<
                 checklistSort.cancel();
                 checklistDrag.startDrag(e);
               }}
-              aria-label="Drag to reorder"
+              aria-label={t("editorDragToReorder")}
             >
               <GripVertical size={15} />
             </button>
@@ -859,6 +961,20 @@ export const RichTextEditor = forwardRef<
               )}
             </div>
           )}
+          {checkedFolds.rows.map((row, index) => (
+            <button
+              key={index}
+              type="button"
+              className="ck-fold"
+              aria-expanded={!checkedFolds.isFolded}
+              style={{ top: row.top, left: row.left }}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={checkedFolds.toggle}
+            >
+              <ChevronDown aria-hidden />
+              {checkedItemsLabel(t, row.count)}
+            </button>
+          ))}
           <CodeCopyButtons container={editorContainerEl} />
           {!readOnly && (
             <SelectionToolbar

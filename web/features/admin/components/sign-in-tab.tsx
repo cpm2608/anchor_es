@@ -2,6 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DoorOpen, Lock, UserCheck } from "lucide-react";
+import { useTranslations } from "next-intl";
+import type { ReactNode } from "react";
 import { LoadFailedRow } from "@/components/ui/empty-state";
 import { RadioCards } from "@/components/ui/radio-cards";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -18,7 +20,10 @@ import type { RegistrationMode } from "../types";
 import { LockNote } from "./admin-parts";
 import { SingleSignOn } from "./single-sign-on";
 
+const code = (chunks: ReactNode) => <code>{chunks}</code>;
+
 export function SignInTab({ hidden }: { hidden?: boolean }) {
+  const t = useTranslations();
   const queryClient = useQueryClient();
   const registration = useQuery({
     queryKey: adminKeys.registration,
@@ -45,7 +50,7 @@ export function SignInTab({ hidden }: { hidden?: boolean }) {
     },
     onError: (_, mode, context) => {
       queryClient.setQueryData(adminKeys.registration, context?.before);
-      toast.error("No se pudo cambiar quién puede registrarse", {
+      toast.error(t("adminSignupChangeFailed"), {
         retry: () => saveMode.mutate(mode),
       });
     },
@@ -56,19 +61,19 @@ export function SignInTab({ hidden }: { hidden?: boolean }) {
     <div hidden={hidden} className="grid max-w-180 gap-6.5">
       <section className="grid gap-2.5">
         <SectionHeader
-          title="Quién puede registrarse"
-          description="Elige quién puede crear una cuenta."
+          title={t("adminWhoCanSignUp")}
+          description={t("adminWhoCanSignUpHelp")}
           saved={<SaveStatus state={registrationSaveState} />}
         />
         {locked && (
           <LockNote>
-            Definido por <code>USER_SIGNUP</code> en el servidor. Quítalo allí para cambiarlo aquí.
+            {t.rich("adminSignupLocked", { variable: "USER_SIGNUP", code })}
           </LockNote>
         )}
         {(registration.isError && !registration.data) ||
         registrationRetry.isRetrying ? (
           <LoadFailedRow
-            message="No se pudo cargar la configuración de registro."
+            message={t("adminSignupLoadFailed")}
             onRetry={registrationRetry.retry}
             isRetrying={registrationRetry.isRetrying}
           />
@@ -76,30 +81,30 @@ export function SignInTab({ hidden }: { hidden?: boolean }) {
           <Skeleton className="h-22 w-full rounded-xl" />
         ) : (
           <RadioCards
-            aria-label="Quién puede registrarse"
+            aria-label={t("adminWhoCanSignUp")}
             value={registration.data?.mode ?? "enabled"}
             onValueChange={(mode) => saveMode.mutate(mode)}
             className="grid-cols-3 max-md:grid-cols-1"
             options={[
               {
                 value: "enabled",
-                label: "Abierto",
+                label: t("adminSignupOpen"),
                 icon: <DoorOpen />,
-                description: "Cualquiera puede crear una cuenta.",
+                description: t("adminSignupOpenHelp"),
                 disabled: locked,
               },
               {
                 value: "review",
-                label: "Requiere aprobación",
+                label: t("adminSignupReview"),
                 icon: <UserCheck />,
-                description: "Las cuentas nuevas requieren la aprobación de un administrador.",
+                description: t("adminSignupReviewHelp"),
                 disabled: locked,
               },
               {
                 value: "disabled",
-                label: "Cerrado",
+                label: t("adminSignupClosed"),
                 icon: <Lock />,
-                description: "Solo los administradores pueden añadir personas.",
+                description: t("adminSignupClosedHelp"),
                 disabled: locked,
               },
             ]}

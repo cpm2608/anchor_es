@@ -150,6 +150,63 @@ void main() {
     expect(find.text('The list').hitTestable(), findsOneWidget);
   });
 
+  group('on iPhone', () {
+    Future<void> openOnIPhone(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 792);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, _) => const Scaffold(body: Text('The list')),
+          ),
+          GoRoute(
+            path: '/note',
+            pageBuilder: (_, _) => const NoteMorphPage(
+              child: Scaffold(body: Center(child: Text('The note'))),
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        MaterialApp.router(
+          theme: AppTheme.light().copyWith(platform: TargetPlatform.iOS),
+          routerConfig: router,
+        ),
+      );
+      unawaited(router.push('/note'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> dragFromEdge(WidgetTester tester, double distance) async {
+      final gesture = await tester.startGesture(const Offset(2, 300));
+      for (var moved = 0.0; moved < distance; moved += 40) {
+        await gesture.moveBy(const Offset(40, 0));
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a swipe from the left edge closes the note', (tester) async {
+      await openOnIPhone(tester);
+      await dragFromEdge(tester, 240);
+      expect(find.text('The note'), findsNothing);
+      expect(find.text('The list'), findsOneWidget);
+    });
+
+    testWidgets('a short swipe from the left edge puts the note back', (
+      tester,
+    ) async {
+      await openOnIPhone(tester);
+      final atRest = tester.getCenter(find.text('The note'));
+      await dragFromEdge(tester, 80);
+      expect(tester.getCenter(find.text('The note')), atRest);
+    });
+  });
+
   testWidgets('a note closes into its card after the card moved', (
     tester,
   ) async {
@@ -352,5 +409,94 @@ void main() {
     expect(CardRegistry.hidden.value, contains('x'));
     CardRegistry.show('x');
     expect(CardRegistry.hidden.value, isNot(contains('x')));
+  });
+
+  group('touches while a note opens', () {
+    late int taps;
+
+    Future<NoteMorphRoute> pushNote(
+      WidgetTester tester, {
+      WidgetBuilder? builder,
+    }) async {
+      await pumpList(tester, ['a', 'b']);
+      taps = 0;
+      final route = NoteMorphRoute(
+        settings: const RouteSettings(),
+        noteId: 'a',
+        builder:
+            builder ??
+            (_) => Center(
+              child: GestureDetector(
+                onTap: () => taps++,
+                child: const SizedBox.square(
+                  dimension: 200,
+                  child: Text('The note'),
+                ),
+              ),
+            ),
+      );
+      navigator.currentState!.push(route);
+      await tester.pump();
+      return route;
+    }
+
+    Future<void> openTo(
+      WidgetTester tester,
+      NoteMorphRoute route,
+      double share,
+    ) async {
+      while (route.animation!.value < share) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(route.animation!.status, AnimationStatus.forward);
+    }
+
+    testWidgets('a touch on a note that looks open lands on it and finishes '
+        'the opening quickly', (tester) async {
+      final route = await pushNote(tester);
+      await openTo(tester, route, 0.9);
+      expect(route.animation!.value, lessThan(0.97));
+
+      await tester.tap(find.text('The note'));
+      await tester.pump();
+      expect(taps, 1);
+
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(route.animation!.status, AnimationStatus.completed);
+      expect(find.byType(SnapshotWidget), findsNothing);
+    });
+
+    testWidgets('a swipe on a note that looks open scrolls it', (tester) async {
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      final route = await pushNote(
+        tester,
+        builder: (_) => ListView(
+          controller: scroll,
+          children: [
+            for (var line = 0; line < 60; line++)
+              SizedBox(height: 40, child: Text('Line $line')),
+          ],
+        ),
+      );
+      await openTo(tester, route, 0.9);
+
+      await tester.dragFrom(const Offset(200, 500), const Offset(0, -300));
+      await tester.pumpAndSettle();
+
+      expect(scroll.offset, greaterThan(100));
+    });
+
+    testWidgets('a note that is still growing ignores touches', (tester) async {
+      final route = await pushNote(tester);
+      await openTo(tester, route, 0.5);
+
+      await tester.tap(find.text('The note'), warnIfMissed: false);
+      await tester.pump();
+
+      expect(taps, 0);
+      expect(route.animation!.status, AnimationStatus.forward);
+      await tester.pumpAndSettle();
+    });
   });
 }

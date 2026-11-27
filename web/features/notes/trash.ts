@@ -1,4 +1,4 @@
-import { plural } from "@/lib/utils";
+import type { Translate } from "@/i18n/translate";
 import type { Note } from "./types";
 
 export const TRASH_RETENTION_DAYS = 30;
@@ -15,16 +15,22 @@ export function daysUntilDeletion(note: Note, now = new Date()): number {
   );
 }
 
-export function deletedNotesText(ownedCount: number, sharedCount: number) {
-  if (!sharedCount) return `${ownedCount === 1 ? "Nota enviada" : `${ownedCount} notas enviadas`} a la papelera`;
-  if (!ownedCount)
-    return `${sharedCount === 1 ? "Nota quitada" : `${sharedCount} notas quitadas`} de tus notas`;
-  return `${ownedCount === 1 ? "Nota enviada" : `${ownedCount} notas enviadas`} a la papelera. ${sharedCount} ${sharedCount === 1 ? "quitada" : "quitadas"} de tus notas.`;
+export function deletedNotesText(
+  ownedCount: number,
+  sharedCount: number,
+  t: Translate,
+) {
+  if (!sharedCount) return t("notesMovedToTrashCount", { count: ownedCount });
+  if (!ownedCount) return t("notesRemovedCount", { count: sharedCount });
+  return t("notesTrashedMixed", { owned: ownedCount, shared: sharedCount });
 }
 
-export function deleteNotesWarning(ownedCount: number, sharedCount: number) {
-  const sharedText = `${sharedCount === 1 ? "La nota compartida" : `Las ${sharedCount} notas compartidas`} contigo se quitarán de tus notas. Para volver a verlas, el propietario tendrá que compartirlas de nuevo.`;
+export function deleteNotesWarning(
+  ownedCount: number,
+  sharedCount: number,
+  t: Translate,
+) {
   return ownedCount
-    ? `${ownedCount === 1 ? "La nota" : `Las ${ownedCount} notas`} se enviarán a la papelera. ${sharedText}`
-    : sharedText;
+    ? t("notesDeleteMixedWarning", { owned: ownedCount, shared: sharedCount })
+    : t("notesDeleteSharedWarning", { count: sharedCount });
 }

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -13,6 +14,7 @@ import '../../../core/motion/springs.dart';
 import '../../../core/network/connectivity_provider.dart';
 import '../../../core/network/server_address.dart';
 import '../../../core/network/server_config_provider.dart';
+import '../../../core/platform/language_settings.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/theme/context_extensions.dart';
 import '../../../core/theme/display_density.dart';
@@ -161,25 +163,36 @@ class _AppearanceSection extends ConsumerWidget {
     final l10n = context.l10n;
     return Section(
       label: l10n.settingsAppearance,
-      child: GroupedList(
-        children: [
-          const _ThemePicker(),
-          StackedListTile(
-            label: l10n.settingsDensity,
-            subtitle: l10n.settingsDensityHelp,
-            child: SegmentedControl<DisplayDensity>(
-              semanticLabel: l10n.settingsDensity,
-              value: density,
-              segments: [
-                for (final option in DisplayDensity.values)
-                  Segment(value: option, label: option.labelIn(l10n)),
-              ],
-              onChanged: (option) => ref
-                  .read(displayDensityControllerProvider.notifier)
-                  .setDensity(option),
+      child: FutureBuilder(
+        future: LanguageSettings.isAvailable,
+        builder: (context, snapshot) => GroupedList(
+          children: [
+            const _ThemePicker(),
+            if (snapshot.data ?? false)
+              GroupedListTile(
+                icon: LucideIcons.languages,
+                label: l10n.settingsLanguage,
+                value: l10n.languageName,
+                showChevron: true,
+                onTap: LanguageSettings.open,
+              ),
+            StackedListTile(
+              label: l10n.settingsDensity,
+              subtitle: l10n.settingsDensityHelp,
+              child: SegmentedControl<DisplayDensity>(
+                semanticLabel: l10n.settingsDensity,
+                value: density,
+                segments: [
+                  for (final option in DisplayDensity.values)
+                    Segment(value: option, label: option.labelIn(l10n)),
+                ],
+                onChanged: (option) => ref
+                    .read(displayDensityControllerProvider.notifier)
+                    .setDensity(option),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -376,6 +389,13 @@ class _AccountSection extends ConsumerWidget {
             isDanger: true,
             onTap: () => _signOut(context, ref),
           ),
+          GroupedListTile(
+            icon: LucideIcons.trash2,
+            label: l10n.settingsDeleteAccount,
+            isDanger: true,
+            showChevron: true,
+            onTap: () => context.push(AppRoutes.deleteAccount),
+          ),
         ],
       ),
     );
@@ -400,18 +420,19 @@ class _HelpSection extends StatelessWidget {
             showChevron: true,
             onTap: () => context.push(AppRoutes.logs),
           ),
-          GroupedListTile(
-            icon: LucideIcons.coffee,
-            label: l10n.settingsSupport,
-            subtitle: l10n.settingsSupportHelp,
-            trailing: Icon(
-              LucideIcons.arrowUpRight,
-              size: AnchorTokens.sizeIconSmall,
-              color: colors.appMuted.withValues(alpha: 0.7),
+          if (defaultTargetPlatform != TargetPlatform.iOS)
+            GroupedListTile(
+              icon: LucideIcons.coffee,
+              label: l10n.settingsSupport,
+              subtitle: l10n.settingsSupportHelp,
+              trailing: Icon(
+                LucideIcons.arrowUpRight,
+                size: AnchorTokens.sizeIconSmall,
+                color: colors.appMuted.withValues(alpha: 0.7),
+              ),
+              onTap: () =>
+                  launchExternal(context, 'https://www.buymeacoffee.com/zahid'),
             ),
-            onTap: () =>
-                launchExternal(context, 'https://www.buymeacoffee.com/zahid'),
-          ),
         ],
       ),
     );

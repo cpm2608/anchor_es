@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, Hash, Plus, Search } from "lucide-react";
+import { useTranslations } from "next-intl";
 import * as React from "react";
 import { LoadFailedRow } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
@@ -10,7 +11,12 @@ import { SkeletonRows } from "@/components/ui/skeleton";
 import { useDelayedFlag } from "@/lib/hooks/use-delayed-flag";
 import { cn } from "@/lib/utils";
 import type { Tag } from "../types";
-import { nextTagColor, tagColorStyle } from "../utils";
+import {
+  compareTagNames,
+  nextTagColor,
+  sortTagsByName,
+  tagColorStyle,
+} from "../utils";
 
 export type TagCheckState = boolean | "mixed";
 
@@ -38,6 +44,7 @@ export function TagPicker({
   onCreate,
   bulk,
 }: TagPickerProps) {
+  const t = useTranslations();
   const [query, setQuery] = React.useState("");
   const [active, setActive] = React.useState(0);
   const [creating, setCreating] = React.useState(false);
@@ -45,10 +52,7 @@ export function TagPicker({
   const listId = React.useId();
   const term = query.trim();
   const lowerTerm = term.toLowerCase();
-  const sorted = React.useMemo(
-    () => [...tags].sort((a, b) => a.name.localeCompare(b.name)),
-    [tags],
-  );
+  const sorted = React.useMemo(() => sortTagsByName(tags), [tags]);
   const matches = sorted.filter((t) =>
     t.name.toLowerCase().includes(lowerTerm),
   );
@@ -67,13 +71,12 @@ export function TagPicker({
     const created = await onCreate(term);
     setCreating(false);
     setQuery("");
-    if (created)
-      setActive(
-        Math.max(
-          0,
-          sorted.findIndex((t) => t.name.localeCompare(created.name) >= 0),
-        ),
+    if (created) {
+      const at = sorted.findIndex(
+        (t) => compareTagNames(t.name, created.name) >= 0,
       );
+      setActive(at < 0 ? sorted.length : at);
+    }
   };
 
   const highlightMatch = (name: string) => {
@@ -102,7 +105,7 @@ export function TagPicker({
   return (
     <div className="grid w-72.5 max-w-full p-1.5 max-md:w-auto">
       <PopoverTitle className="sr-only">
-        {bulk ? "Añadir etiquetas" : "Etiquetas"}
+        {bulk ? t("tagsAddTitle") : t("tagsTitle")}
       </PopoverTitle>
       <Input
         autoFocus
@@ -114,8 +117,8 @@ export function TagPicker({
         aria-activedescendant={
           optionCount ? `${listId}-${activeIndex}` : undefined
         }
-        aria-label="Buscar o crear una etiqueta"
-        placeholder="Buscar o crear una etiqueta"
+        aria-label={t("tagsFindOrCreate")}
+        placeholder={t("tagsFindOrCreate")}
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
@@ -146,7 +149,7 @@ export function TagPicker({
         />
       ) : loadFailed ? (
         <LoadFailedRow
-          message="No se pudieron cargar las etiquetas."
+          message={t("tagsLoadFailed")}
           onRetry={() => onRetry?.()}
           isRetrying={isRetrying}
           className="m-0.5"
@@ -156,7 +159,8 @@ export function TagPicker({
           ref={listRef}
           role="listbox"
           id={listId}
-          aria-label="Etiquetas"
+          data-slot="tag-list"
+          aria-label={t("tagsTitle")}
           className="grid max-h-66 grid-cols-[minmax(0,1fr)] gap-px overflow-auto"
         >
           {shown.map((tag, i) => {
@@ -230,7 +234,10 @@ export function TagPicker({
             >
               <Plus aria-hidden />
               <span className="min-w-0 flex-1 truncate">
-                Crear <b className="font-semibold">«{term}»</b>
+                {t.rich("tagsCreateNamed", {
+                  name: term,
+                  b: (chunks) => <b className="font-semibold">{chunks}</b>,
+                })}
               </span>
               <span
                 aria-hidden
@@ -242,7 +249,7 @@ export function TagPicker({
           )}
           {!optionCount && (
             <div className="px-2.5 py-3.5 text-center text-control text-muted-foreground">
-              Aún no hay etiquetas. Escribe un nombre para crear una.
+              {t("tagsEmpty")}
             </div>
           )}
         </div>
@@ -250,12 +257,12 @@ export function TagPicker({
       <div className="mt-1 flex items-center justify-between gap-2 border-border/55 border-t px-1.5 pt-2 pb-0.5 text-caption text-muted-foreground max-md:hidden">
         <ShortcutHints
           groups={[
-            [["↑", "↓"], "mover"],
-            [["↵"], "elegir"],
+            [["↑", "↓"], t("tagsHintMove")],
+            [["↵"], t("tagsHintPick")],
           ]}
-          screenReaderText="Las flechas arriba y abajo mueven, Enter elige"
+          screenReaderText={t("tagsHintsSpoken")}
         />
-        <span>{bulk ? `${bulk} ${bulk === 1 ? "nota" : "notas"}` : ""}</span>
+        <span>{bulk ? t("tagsNoteCount", { count: bulk }) : ""}</span>
       </div>
     </div>
   );
