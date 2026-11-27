@@ -2,7 +2,6 @@ import { cookies, headers } from "next/headers";
 import { getRequestConfig } from "next-intl/server";
 import english from "../messages/en.json";
 import {
-  DEFAULT_LOCALE,
   isLocale,
   LOCALE_COOKIE,
   type Locale,
@@ -12,7 +11,7 @@ import {
 import { withoutNotes } from "./messages";
 
 async function catalogOf(locale: Locale): Promise<Record<string, unknown>> {
-  if (locale === DEFAULT_LOCALE) return english;
+  if (locale === "en") return english;
   return (await import(`../messages/${locale}.json`)).default;
 }
 
