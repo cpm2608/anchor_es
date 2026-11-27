@@ -24,7 +24,6 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
 import * as React from "react";
-import { useTranslation } from "@/lib/i18n";
 import { Avatar } from "@/components/ui/avatar";
 import { IconButton } from "@/components/ui/button";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
@@ -157,7 +156,6 @@ export function Sidebar({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { t } = useTranslation();
   const { user, logout } = useAuth();
   const queryClient = useQueryClient();
   const online = useSyncStatus((s) => s.online);
@@ -667,7 +665,6 @@ function AccountMenu({
 }) {
   const t = useTranslations();
   const router = useRouter();
-  const { t } = useTranslation();
   const { theme = "system", setTheme } = useTheme();
   const [isOpen, setIsOpen] = React.useState(false);
   // Kept while the menu closes: the sidebar can narrow under it.

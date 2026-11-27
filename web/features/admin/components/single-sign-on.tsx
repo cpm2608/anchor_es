@@ -211,7 +211,7 @@ export function SingleSignOn({ isHidden = false }: { isHidden?: boolean }) {
                     value={form.issuerUrl}
                     readOnly={locked}
                     inputMode="url"
-                    placeholder="https://auth.ejemplo.com"
+                    placeholder="https://auth.example.com"
                     onChange={(e) => {
                       updateForm({ issuerUrl: e.target.value });
                       setErrors((prev) => ({ ...prev, issuer: undefined }));

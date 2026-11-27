@@ -96,8 +96,7 @@ export default function ArchivePage() {
           : undefined,
       );
     },
-    onError: (_, variables) => {
-      const verb = variables.kind === "unarchive" ? "desarchivar" : "eliminar";
+    onError: (_, variables) =>
       toast.error(
         t(
           variables.kind === "unarchive"
@@ -106,8 +105,7 @@ export default function ArchivePage() {
           { count: variables.ids.length },
         ),
         { retry: () => noteAction.mutate(variables) },
-      );
-    },
+      ),
   });
 
   const mutateNotes = noteAction.mutate;

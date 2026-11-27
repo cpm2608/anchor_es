@@ -7,10 +7,10 @@ describe("localeFromHeader", () => {
     expect(localeFromHeader("xx,en;q=0.5")).toBe("en");
   });
 
-  it("falls back to English", () => {
-    expect(localeFromHeader(null)).toBe("en");
-    expect(localeFromHeader("")).toBe("en");
-    expect(localeFromHeader("*")).toBe("en");
+  it("falls back to Spanish", () => {
+    expect(localeFromHeader(null)).toBe("es");
+    expect(localeFromHeader("")).toBe("es");
+    expect(localeFromHeader("*")).toBe("es");
   });
 });
 
