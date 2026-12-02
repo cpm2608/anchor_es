@@ -5,6 +5,7 @@ import 'package:anchor/core/network/connectivity_provider.dart';
 import 'package:anchor/core/network/server_config_provider.dart';
 import 'package:anchor/core/session/active_user_id_provider.dart';
 import 'package:anchor/core/storage/preferences_repository.dart';
+import 'package:anchor/core/theme/legacy_material_bridge.dart';
 import 'package:anchor/core/widgets/app_snackbar.dart';
 import 'package:anchor/core/widgets/grouped_list.dart';
 import 'package:anchor/features/notes/data/repository/note_attachments_repository.dart';
@@ -29,13 +30,12 @@ import 'package:anchor/features/tags/domain/tag.dart';
 import 'package:anchor/features/tags/presentation/tags_controller.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dart_quill_delta/dart_quill_delta.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'reminder_permissions_test.dart' show FakeGateway;
@@ -107,6 +107,9 @@ void main() {
     bool isOnlyPage = false,
     bool opensFromList = false,
     String? tagFilter,
+    String? noteId,
+    bool addsChecklistItem = false,
+    String? tagId,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -124,10 +127,9 @@ void main() {
           selectedTagFilterProvider.overrideWith(() => _TagFilter(tagFilter)),
         ],
         child: MaterialApp.router(
+          builder: (context, child) => LegacyMaterialBridge(child: child!),
           localizationsDelegates: const [
-            GlobalMaterialLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
             FlutterQuillLocalizations.delegate,
           ],
           routerConfig: GoRouter(
@@ -147,8 +149,12 @@ void main() {
                 routes: [
                   GoRoute(
                     path: 'note',
-                    builder: (_, _) =>
-                        NoteEditScreen(note: note, noteId: note?.id),
+                    builder: (_, _) => NoteEditScreen(
+                      note: note,
+                      noteId: noteId ?? note?.id,
+                      addsChecklistItem: addsChecklistItem,
+                      tagId: tagId,
+                    ),
                   ),
                 ],
               ),
@@ -327,6 +333,22 @@ void main() {
       expect(find.text('ideas'), findsOneWidget);
       expect(find.text('Edited today'), findsOneWidget);
       expect(tester.getTopLeft(find.byType(RichTextEditor)).dy, bodyTop);
+    });
+
+    testWidgets('a new note from a tag widget starts with that tag', (
+      tester,
+    ) async {
+      await pumpScreen(tester, tagId: 't1');
+      await tester.pump();
+      expect(find.text('ideas'), findsOneWidget);
+
+      editorController(tester).replaceText(0, 0, 'hello', null);
+      await tester.pump(const Duration(seconds: 3));
+
+      final created =
+          verify(() => notesRepo.createNote(captureAny())).captured.single
+              as Note;
+      expect(created.tagIds, ['t1']);
     });
 
     testWidgets('lets the tag come off before it is saved', (tester) async {
@@ -657,6 +679,83 @@ void main() {
     expect(saved.id, 'n1');
     expect(saved.title, isEmpty);
     expect(saved.content, isNot(contains('hi')));
+  });
+
+  testWidgets('a widget\'s new item waits however long the note takes to '
+      'load', (tester) async {
+    const note = Note(
+      id: 'n1',
+      title: 'Groceries',
+      content:
+          '{"ops":[{"insert":"Milk"},{"insert":"\\n","attributes":'
+          '{"list":"unchecked"}}]}',
+    );
+    final loaded = Completer<Note?>();
+    when(() => notesRepo.getNote('n1')).thenAnswer((_) => loaded.future);
+    await pumpScreen(tester, noteId: 'n1', addsChecklistItem: true);
+    for (var frame = 0; frame < 150; frame++) {
+      await tester.pump(const Duration(milliseconds: 8));
+    }
+
+    loaded.complete(note);
+    await tester.pump();
+    await tester.pump();
+
+    final document = editorController(tester).document;
+    expect(document.toPlainText(), 'Milk\n\n');
+    expect(parseDocumentLines(document).last.listType, 'unchecked');
+  });
+
+  testWidgets('a widget\'s new item left empty changes nothing', (
+    tester,
+  ) async {
+    const note = Note(
+      id: 'n1',
+      title: 'Groceries',
+      content:
+          '{"ops":[{"insert":"Milk"},{"insert":"\\n","attributes":'
+          '{"list":"unchecked"}}]}',
+    );
+    when(() => notesRepo.getNote('n1')).thenAnswer((_) async => note);
+    await pumpScreen(tester, noteId: 'n1', addsChecklistItem: true);
+    for (var frame = 0; frame < 4; frame++) {
+      await tester.pump();
+    }
+    expect(editorController(tester).document.toPlainText(), 'Milk\n\n');
+
+    await tester.pump(const Duration(seconds: 3));
+    await leaveNote(tester);
+
+    verifyNever(() => notesRepo.updateNote(any()));
+  });
+
+  testWidgets('a widget\'s new item keeps a tick that came in meanwhile', (
+    tester,
+  ) async {
+    String groceries(String milk) =>
+        '{"ops":[{"insert":"Milk"},{"insert":"\\n","attributes":'
+        '{"list":"$milk"}},{"insert":"Eggs"},{"insert":"\\n",'
+        '"attributes":{"list":"unchecked"}}]}';
+    var reads = 0;
+    when(() => notesRepo.getNote('n1')).thenAnswer(
+      (_) async => Note(
+        id: 'n1',
+        title: 'Groceries',
+        content: groceries(reads++ == 0 ? 'unchecked' : 'checked'),
+      ),
+    );
+    await pumpScreen(tester, noteId: 'n1', addsChecklistItem: true);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+
+    final document = editorController(tester).document;
+    expect(document.toPlainText(), 'Milk\nEggs\n\n');
+    expect(parseDocumentLines(document).map((line) => line.listType), [
+      'checked',
+      'unchecked',
+      'unchecked',
+    ]);
   });
 
   testWidgets('editing an existing note autosaves an update', (tester) async {

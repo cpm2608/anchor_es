@@ -3,9 +3,9 @@ import 'dart:io';
 import 'package:anchor/core/theme/app_theme.dart';
 import 'package:anchor/features/notes/domain/note_attachment.dart';
 import 'package:anchor/features/notes/presentation/widgets/add_sheet.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:record/record.dart';
 
 class _FakeRecorder extends Fake implements RecordPlatform {
@@ -47,6 +47,9 @@ class _FakeRecorder extends Fake implements RecordPlatform {
 
   @override
   Stream<RecordState> onStateChanged(String recorderId) => const Stream.empty();
+
+  @override
+  Stream<RecordStop> onStopped(String recorderId) => const Stream.empty();
 
   @override
   Future<void> dispose(String recorderId) async {}

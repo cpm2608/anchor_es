@@ -2,22 +2,25 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../app/router/app_routes.dart';
 import '../../../core/motion/haptics.dart';
 import '../../../core/motion/springs.dart';
 import '../../../core/network/connectivity_provider.dart';
 import '../../../core/session/active_user_id_provider.dart';
+import '../../../core/text_menu/text_menu_builder.dart';
 import '../../../core/theme/context_extensions.dart';
 import '../../../core/theme/tokens/anchor_tokens.dart';
 import '../../../core/widgets/app_snackbar.dart';
 import '../../../core/widgets/bottom_bar_frame.dart';
 import '../../../core/widgets/page_bar.dart';
 import '../../../l10n/l10n.dart';
+import '../../home_widget/data/home_widget_service.dart';
+import '../../home_widget/domain/widget_links.dart';
 import '../../reminders/presentation/reminder_permission_prompt.dart';
 import '../../reminders/presentation/reminder_sheet.dart';
 import '../../settings/presentation/editor_preferences_controller.dart';
@@ -52,10 +55,26 @@ import 'widgets/share_sheet.dart';
 import 'widgets/title_input_formatter.dart';
 
 class NoteEditScreen extends ConsumerStatefulWidget {
-  const NoteEditScreen({super.key, this.noteId, this.note});
+  const NoteEditScreen({
+    super.key,
+    this.noteId,
+    this.note,
+    this.start = NoteStart.text,
+    this.addsChecklistItem = false,
+    this.tagId,
+  });
 
   final String? noteId;
   final Note? note;
+
+  /// How a new note starts.
+  final NoteStart start;
+
+  /// Opens with a new checklist item at the end.
+  final bool addsChecklistItem;
+
+  /// The tag a new note starts with, from a widget showing that tag.
+  final String? tagId;
 
   @override
   ConsumerState<NoteEditScreen> createState() => _NoteEditScreenState();
@@ -86,7 +105,7 @@ class _NoteEditScreenState extends ConsumerState<NoteEditScreen>
     sharesOf: (noteId) =>
         ref.read(noteSharesRepositoryProvider).getNoteShares(noteId),
     editor: _EditorContent(_editorKey),
-    newNoteTagIds: [?ref.read(selectedTagFilterProvider)],
+    newNoteTagIds: [?widget.tagId ?? ref.read(selectedTagFilterProvider)],
     onNoteDeleted: _handleNoteDeleted,
     note: widget.note,
     noteId: widget.noteId,
@@ -115,11 +134,12 @@ class _NoteEditScreenState extends ConsumerState<NoteEditScreen>
     WidgetsBinding.instance.addObserver(this);
     _draft.addListener(_draftChanged);
     _editorOverlay.addListener(_editorOverlayChanged);
-    if (_openedAsNew) {
+    if (_openedAsNew && widget.start == NoteStart.text) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _titleFocus.requestFocus();
       });
     }
+    unawaited(_startWhenLoaded());
     _titleFocus.addListener(_focusChanged);
     _editorFocus.addListener(_focusChanged);
     if (_openedAsNew) _draft.title.addListener(_updateEmptyNoteActions);
@@ -143,6 +163,46 @@ class _NoteEditScreenState extends ConsumerState<NoteEditScreen>
     if (isOpen != _isOpen) setState(() => _isOpen = isOpen);
   }
 
+  /// Set until the start a widget asked for has run.
+  late bool _isStartPending =
+      widget.start != NoteStart.text || widget.addsChecklistItem;
+
+  /// Applies the widget's pending ticks first: a started draft refuses
+  /// outside changes.
+  Future<void> _startWhenLoaded() async {
+    if (!_isStartPending || !_draft.isLoaded) return;
+    _isStartPending = false;
+    await ref.read(homeWidgetActionsProvider.notifier).settle();
+    await _draft.refresh();
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _startAsAsked();
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  void _startAsAsked() {
+    if (_isReadOnly) return;
+    if (widget.addsChecklistItem) {
+      _editor?.applyLineKind(LineKind.checklist);
+      // The empty item is kept only once something is typed in it. Its change
+      // reaches the draft after this frame.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _draft.markClean());
+      WidgetsBinding.instance.scheduleFrame();
+      return;
+    }
+    switch (widget.start) {
+      case NoteStart.text:
+        break;
+      case NoteStart.checklist:
+        _editor?.applyLineKind(LineKind.checklist);
+      case NoteStart.photo:
+        unawaited(_showAdd(start: AddStart.camera));
+      case NoteStart.voice:
+        unawaited(_showAdd(start: AddStart.recording));
+    }
+  }
+
   void _updateEmptyNoteActions() => _showsEmptyNoteActions.value =
       _openedAsNew && _isBodyBlank && _draft.title.text.trim().isEmpty;
 
@@ -154,6 +214,7 @@ class _NoteEditScreenState extends ConsumerState<NoteEditScreen>
   void _draftChanged() {
     if (!mounted) return;
     setState(() {});
+    unawaited(_startWhenLoaded());
     final route = NoteMorphRoute.of(context);
     if (route == null) return;
     route.backgroundId = _draft.background;
@@ -417,9 +478,9 @@ class _NoteEditScreenState extends ConsumerState<NoteEditScreen>
     await ref.read(notesRepositoryProvider).removeTags([note.id], [tag.id]);
   }
 
-  Future<void> _showAdd() async {
+  Future<void> _showAdd({AddStart? start}) async {
     if (_isReadOnly) return;
-    final file = await showAddSheet(context);
+    final file = await showAddSheet(context, start: start);
     if (file == null || !mounted) return;
     final kind = AttachmentKind.of(mimeType: file.mime, filename: file.name);
     final l10n = context.l10n;
@@ -575,6 +636,7 @@ class _NoteEditScreenState extends ConsumerState<NoteEditScreen>
             : TextField(
                 controller: _draft.title,
                 focusNode: _titleFocus,
+                contextMenuBuilder: textMenuBuilder,
                 showCursor: _isOpen,
                 undoController: _titleHistory,
                 maxLines: null,
