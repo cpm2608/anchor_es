@@ -41,6 +41,7 @@ Anchor focuses on speed, privacy, simplicity, and reliability across mobile and 
 - **Home Screen Widget** - Quick access to your notes from the Android home screen
 - **Admin Panel** - User management, registration control, and system statistics
 - **OIDC Authentication** - Sign in with OpenID Connect providers (Pocket ID, Authelia, Keycloak, etc.)
+- **Two-Factor Authentication** - Protect accounts with an authenticator app, and let admins require it
 
 ## Screenshots
 
@@ -87,6 +88,7 @@ Anchor focuses on speed, privacy, simplicity, and reliability across mobile and 
    |----------|----------|---------|-------------|
    | `APP_URL` | No | `http://localhost:3000` | Base URL where Anchor is served |
    | `JWT_SECRET` | No | (auto-generated) | Auth token secret. Min 16 characters when set |
+   | `TOTP_ENCRYPTION_KEY` | No | (not set) | Turns on two-factor sign-in. Generate it with `openssl rand -base64 32`. See [Two-factor sign-in](#two-factor-sign-in) |
    | `DATA_DIR` | No | `/data` | Root directory for persisted uploads |
    | `CORS_ORIGINS` | No | (allow all) | Comma-separated allowlist of CORS origins |
    | `PG_HOST` | No | (empty) | External Postgres host (leave empty for embedded) |
@@ -170,8 +172,6 @@ Each GitHub release has these APK files:
 
 <a href="https://apps.apple.com/app/id6829012070"><img src="https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg" alt="Download on the App Store" height="80"></a>
 
-Get it on App Store.
-
 ## OIDC Authentication
 
 Anchor supports OpenID Connect (OIDC) authentication for simplified credential management and streamlined multi-user deployments.
@@ -183,7 +183,7 @@ Anchor supports OpenID Connect (OIDC) authentication for simplified credential m
 - OIDC only mode: disable local username/password login
 - Support for public OIDC clients (PKCE, no client secret required)
 - Auto create users on first login (if user signup is not disabled)
-- Auto link existing users by email
+- Auto link existing users by email, when the provider marks the email as verified (`email_verified`)
 
 ### Configuration
 
@@ -230,6 +230,26 @@ services:
 #### Admin UI Configuration
 
 Alternatively, configure OIDC in the admin panel (Admin → Sign-in → Single sign-on) when the three env vars are not all set.
+
+## Two-factor sign-in
+
+People who sign in with a password can turn on two-factor authentication in Settings with an authenticator app. Admins can require it for admins or for everyone (Admin → Sign-in → Two-factor).
+
+- It needs `TOTP_ENCRYPTION_KEY`; without it, two-factor is hidden. Keep the key with your other secrets.
+- An admin's requirement applies at the next sign-in.
+- API tokens don't ask for a code and keep working after a password change. Regenerate the token in Settings if it may have leaked.
+- Accounts that only sign in through OIDC rely on the provider's own two-factor.
+
+### If the key is lost or changed
+
+People with two-factor on can't sign in until the key is back. An admin can reset two-factor for them (Admin → People). If the admin can't sign in either, turn it off for that account in the database:
+
+```sql
+UPDATE "User" SET "totpSecretEnc" = NULL, "totpPendingSecretEnc" = NULL, "totpEnabledAt" = NULL,
+  "totpLastStep" = NULL, "totpLastUsedAt" = NULL, "twoFactorFailedAttempts" = 0, "twoFactorLockedUntil" = NULL
+  WHERE email = 'admin@example.com';
+DELETE FROM "RecoveryCode" WHERE "userId" = (SELECT id FROM "User" WHERE email = 'admin@example.com');
+```
 
 ## Backup and Restore
 
