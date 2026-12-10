@@ -17,6 +17,11 @@ export interface AuthResponse {
   message?: string;
 }
 
+export interface LogoutResponse {
+  /** Set when signing out of Anchor also signs out of the provider. */
+  providerSignOut?: { url: string; idTokenHint: string };
+}
+
 export interface Tokens {
   access_token: string;
   refresh_token: string;
@@ -94,6 +99,8 @@ export interface RefreshTokenResponse {
 
 export interface ApiTokenResponse {
   apiToken: string | null;
+  /** What the token may do. Older servers leave it out. */
+  access?: "readOnly" | "readWrite";
 }
 
 export interface LoginCredentials {

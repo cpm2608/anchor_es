@@ -5,6 +5,7 @@ import type {
   AuthResponse,
   ChangePasswordCredentials,
   LoginCredentials,
+  LogoutResponse,
   OidcConfig,
   RegisterCredentials,
   RegisterOutcome,
@@ -153,6 +154,14 @@ export async function revokeApiToken(): Promise<ApiTokenResponse> {
   return api.delete("api/auth/api-token").json<ApiTokenResponse>();
 }
 
+export async function setApiTokenAccess(
+  access: ApiTokenResponse["access"],
+): Promise<ApiTokenResponse> {
+  return api
+    .patch("api/auth/api-token/access", { json: { access } })
+    .json<ApiTokenResponse>();
+}
+
 export async function getOidcConfig(): Promise<OidcConfig> {
   return api.get("api/auth/oidc/config").json<OidcConfig>();
 }
@@ -165,7 +174,9 @@ export async function exchangeOidcCode(code: string): Promise<SignInOutcome> {
 
 export async function revokeRefreshToken(
   refreshToken?: string | null,
-): Promise<void> {
-  if (!refreshToken) return;
-  return api.post("api/auth/logout", { json: { refreshToken } }).json<void>();
+): Promise<LogoutResponse> {
+  if (!refreshToken) return {};
+  return api
+    .post("api/auth/logout", { json: { refreshToken } })
+    .json<LogoutResponse>();
 }

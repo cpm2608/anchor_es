@@ -75,7 +75,9 @@ export interface OidcSettings {
   clientId?: string;
   hasClientSecret: boolean;
   callbackUrl: string;
+  backChannelLogoutUrl: string;
   disableInternalAuth: boolean;
+  syncSignOut: boolean;
   isLocked: boolean;
   source: "env" | "database" | "default";
 }
@@ -88,6 +90,17 @@ export interface UpdateOidcSettingsDto {
   clientSecret?: string;
   clearClientSecret?: boolean;
   disableInternalAuth?: boolean;
+  syncSignOut?: boolean;
+}
+
+/** Whether AI apps may connect to this server (MCP). */
+export interface AiAppsSettings {
+  enabled: boolean;
+  isLocked: boolean;
+}
+
+export interface UpdateAiAppsSettingsDto {
+  enabled: boolean;
 }
 
 export type { TwoFactorPolicy };

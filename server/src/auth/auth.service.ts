@@ -18,7 +18,7 @@ import { LoginDto } from './dto/login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UserDeletionService } from '../users/user-deletion.service';
-import { UserStatus } from '../generated/prisma/enums';
+import { TokenAccess, UserStatus } from '../generated/prisma/enums';
 import * as bcrypt from 'bcrypt';
 import * as fs from 'fs/promises';
 import * as path from 'path';
@@ -223,7 +223,7 @@ export class AuthService {
   async getApiToken(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, status: true, apiToken: true },
+      select: { id: true, status: true, apiToken: true, apiTokenAccess: true },
     });
 
     if (!user) {
@@ -240,10 +240,10 @@ export class AuthService {
       );
     }
 
-    return { apiToken: user.apiToken };
+    return { apiToken: user.apiToken, access: user.apiTokenAccess };
   }
 
-  async revokeApiToken(userId: string) {
+  async setApiTokenAccess(userId: string, access: TokenAccess) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { id: true, status: true },
@@ -265,16 +265,44 @@ export class AuthService {
 
     await this.prisma.user.update({
       where: { id: userId },
+      data: { apiTokenAccess: access },
+    });
+
+    return { access };
+  }
+
+  async revokeApiToken(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, status: true, apiTokenAccess: true },
+    });
+
+    if (!user) {
+      throw coded(
+        new ForbiddenException('User not found'),
+        ErrorCode.USER_NOT_FOUND,
+      );
+    }
+
+    if (user.status !== UserStatus.active) {
+      throw coded(
+        new ForbiddenException('Account pending approval'),
+        ErrorCode.ACCOUNT_PENDING,
+      );
+    }
+
+    await this.prisma.user.update({
+      where: { id: userId },
       data: { apiToken: null },
     });
 
-    return { apiToken: null };
+    return { apiToken: null, access: user.apiTokenAccess };
   }
 
   async regenerateApiToken(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, apiTokenAccess: true },
     });
 
     if (!user) {
@@ -297,10 +325,15 @@ export class AuthService {
       data: { apiToken },
     });
 
-    return { apiToken };
+    return { apiToken, access: user.apiTokenAccess };
   }
 
-  async changePassword(userId: string, changePasswordDto: ChangePasswordDto) {
+  /** Signs out everywhere; this session carries on with new tokens. */
+  async changePassword(
+    userId: string,
+    changePasswordDto: ChangePasswordDto,
+    sessionId?: string,
+  ) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { id: true, password: true },
@@ -357,6 +390,7 @@ export class AuthService {
       BCRYPT_SALT_ROUNDS,
     );
 
+    const provider = await this.sessions.providerOf(sessionId);
     await this.prisma.$transaction(async (tx) => {
       await this.sessions.endAll(tx, userId);
       await tx.user.update({
@@ -364,7 +398,7 @@ export class AuthService {
         data: { password: hashedPassword },
       });
     });
-    const tokens = await this.sessions.createTokens(userId);
+    const tokens = await this.sessions.createTokens(userId, provider);
     return { message: 'Password changed successfully', ...tokens };
   }
 

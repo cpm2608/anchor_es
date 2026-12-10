@@ -1,7 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import type { TokenAccess } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
-import { isSessionRevoked } from './sessions/session-version';
+import {
+  hasSessionEnded,
+  sessionCheckSelect,
+  type SessionClaims,
+} from './sessions/session-version';
 
 const AUTH_USER_SELECT = {
   id: true,
@@ -23,6 +28,10 @@ export type AuthUser = {
   status: string;
   createdAt: Date;
   updatedAt: Date;
+  /** The sign-in session, for a session token. */
+  sessionId?: string;
+  /** What the API token may do, for an API token. */
+  apiTokenAccess?: TokenAccess;
 };
 
 @Injectable()
@@ -41,7 +50,7 @@ export class TokenResolverService {
 
   private async resolveUserFromJwt(token: string): Promise<AuthUser | null> {
     try {
-      const payload = this.jwtService.verify<{ sub?: string; sv?: unknown }>(
+      const payload = this.jwtService.verify<{ sub?: string } & SessionClaims>(
         token,
       );
 
@@ -51,11 +60,17 @@ export class TokenResolverService {
 
       const row = await this.prisma.user.findUnique({
         where: { id: payload.sub },
-        select: { ...AUTH_USER_SELECT, sessionVersion: true },
+        select: { ...AUTH_USER_SELECT, ...sessionCheckSelect(payload) },
       });
       if (!row) return null;
-      const { sessionVersion, ...user } = row;
-      return isSessionRevoked(payload.sv, sessionVersion) ? null : user;
+      const { sessionVersion, refreshTokens, ...user } = row;
+      if (hasSessionEnded(payload, { sessionVersion, refreshTokens })) {
+        return null;
+      }
+      return {
+        ...user,
+        sessionId: typeof payload.sid === 'string' ? payload.sid : undefined,
+      };
     } catch {
       return null;
     }
@@ -64,10 +79,10 @@ export class TokenResolverService {
   private async resolveUserFromApiToken(
     token: string,
   ): Promise<AuthUser | null> {
-    const user = await this.prisma.user.findUnique({
+    const row = await this.prisma.user.findUnique({
       where: { apiToken: token },
-      select: AUTH_USER_SELECT,
+      select: { ...AUTH_USER_SELECT, apiTokenAccess: true },
     });
-    return user;
+    return row;
   }
 }
